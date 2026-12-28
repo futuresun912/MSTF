@@ -1,0 +1,40 @@
+function model = mstf_fit(views, targets, hyp, query)
+%MSTF_FIT Fit MSTF or vMSTF through the Python solver using MAT v7 exchange.
+% views{g,v} is the unaugmented matrix for group g and view v.
+% targets{g} has one column per task sharing those rows.
+% query is an optional cell of view matrices to score on all tasks.
+% hyp = [lambda1 lambda2 lambda3 alpha] selects MSTF.
+% hyp = [lambda1 lambda2] selects vMSTF.
+    if nargin < 4
+        query = {};
+    end
+    assert(iscell(views) && iscell(targets) && size(views, 1) == numel(targets));
+    assert(isvector(targets) && size(views, 2) >= 2);
+    assert(iscell(query) && (isempty(query) || numel(query) == size(views, 2)));
+    assert(isnumeric(hyp) && isvector(hyp) && any(numel(hyp) == [2, 4]));
+    root = fileparts(mfilename('fullpath'));
+    work = tempname();
+    [created, msg] = mkdir(work);
+    assert(created && isempty(msg), 'Could not make a private exchange directory.');
+    cleanup = onCleanup(@() rmdir(work, 's')); %#ok<NASGU>
+    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', '-v7');
+    previousRoot = getenv('MSTF_BRIDGE_PATH');
+    previousWork = getenv('MSTF_BRIDGE_TEMP');
+    restore = onCleanup(@() reset_paths(previousRoot, previousWork)); %#ok<NASGU>
+    setenv('MSTF_BRIDGE_PATH', fullfile(root, 'matlab_bridge.py'));
+    setenv('MSTF_BRIDGE_TEMP', work);
+    if ispc
+        [code, out] = system('python "%MSTF_BRIDGE_PATH%" "%MSTF_BRIDGE_TEMP%" 2>&1');
+    else
+        [code, out] = system('python3 "$MSTF_BRIDGE_PATH" "$MSTF_BRIDGE_TEMP" 2>&1');
+    end
+    if code ~= 0
+        error('mstf:bridge', 'Check the Python environment. %s', out);
+    end
+    model = load(fullfile(work, 'output.mat'));
+end
+
+function reset_paths(previousRoot, previousWork)
+    setenv('MSTF_BRIDGE_PATH', previousRoot);
+    setenv('MSTF_BRIDGE_TEMP', previousWork);
+end
