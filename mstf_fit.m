@@ -1,4 +1,4 @@
-function model = mstf_fit(views, targets, hyp, query, mode)
+function model = mstf_fit(views, targets, hyp, query, mode, terms)
 %MSTF_FIT Fit MSTF or vMSTF through the Python solver using MAT v7 exchange.
 % views{g,v} is the unaugmented matrix for group g and view v.
 % targets{g} has one column per task sharing those rows.
@@ -14,11 +14,23 @@ function model = mstf_fit(views, targets, hyp, query, mode)
 % 'profiled_dual' works with two or more views and uses mstf_dual_predict.
 % For many latent products use 'dual' with MSTF. The result stores
 % references and coefficients in place of core. Score via mstf_dual_predict.
+% 'restricted' fits one group with a P-by-views product list in terms.
+% Use 1 for a constant or j+1 for column j. MSTF requires two views.
+% Score the compact result with mstf_restricted_predict.
     if nargin < 5
         mode = 'default';
     end
     assert(ischar(mode) && isrow(mode) && ...
-           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced', 'dual', 'profiled', 'profiled_dual'})));
+           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced', 'dual', 'profiled', 'profiled_dual', 'restricted'})));
+    if nargin < 6
+        terms = [];
+    end
+    if strcmp(mode, 'restricted')
+        assert(isnumeric(terms) && isreal(terms) && ismatrix(terms) && ~issparse(terms) && ...
+               ~isempty(terms) && size(terms,2) == size(views,2), 'Supply the allowed product list.');
+    else
+        assert(isempty(terms), 'A product list requires restricted mode.');
+    end
     if nargin < 4
         query = {};
     end
@@ -34,7 +46,7 @@ function model = mstf_fit(views, targets, hyp, query, mode)
     [created, msg] = mkdir(work);
     assert(created && isempty(msg), 'Could not make a private exchange directory.');
     cleanup = onCleanup(@() rmdir(work, 's')); %#ok<NASGU>
-    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', 'mode', '-v7');
+    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', 'mode', 'terms', '-v7');
     previousRoot = getenv('MSTF_BRIDGE_PATH');
     previousWork = getenv('MSTF_BRIDGE_TEMP');
     restore = onCleanup(@() reset_paths(previousRoot, previousWork)); %#ok<NASGU>

@@ -46,3 +46,14 @@ assert(max(abs(u.predictions(:,1) - sum((left*W).*right,2))) < 1e-9);
 v = mstf_fit(A, B, [.02 .03 .025 .5], query, 'profiled_dual');
 assert(norm(v.predictions - mstf_dual_predict(v, query, 3), 'fro') < 1e-9);
 disp('Explicit and implicit profiled scoring passed.');
+% The same one-based product list works for both tensor objectives.
+terms = [1 1; 2 1; 1 3; 2 3; 3 4];
+q_mask = {left(:,2:end), right(:,2:end)};
+for h = {[.005 .004 .003 .6], [.005 .004]}
+    model = mstf_fit(X, Y, h{1}, q_mask, 'restricted', terms);
+    expected = [ones(size(left,1),1), q_mask{1}(:,1), q_mask{2}(:,2), ...
+                q_mask{1}(:,1).*q_mask{2}(:,2), q_mask{1}(:,2).*q_mask{2}(:,3)] * model.coefficients;
+    assert(norm(expected - model.predictions, 'fro') < 1e-9);
+    assert(norm(expected - mstf_restricted_predict(model, q_mask, 2), 'fro') < 1e-9);
+end
+disp('Restricted MSTF and vMSTF scoring passed.');

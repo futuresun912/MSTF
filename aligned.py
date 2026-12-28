@@ -123,11 +123,13 @@ class AlignedViews(_RidgePath):
         return Model(self.dims, [], w, hist, [scale])
 
 
-def deleted_kernel_scores(k, train, yt, reg):
+def deleted_kernel_scores(k, train, yt, reg, *, return_fit=False):
     """Leave-one-out KRR with intercept, using only the triangular inverse.
 
     The diagonal of (K + reg I)^-1 comprises squared column norms of L^-1.
     Also project out the unpenalized constant by a rank-one correction.
+    With return_fit=True return (scores, alpha, offset) so a new query
+    kernel in train-column order can use query @ alpha + offset.
     """
     from scipy.linalg.lapack import dtrtri
 
@@ -154,4 +156,6 @@ def deleted_kernel_scores(k, train, yt, reg):
         raise np.linalg.LinAlgError("Nonpositive projected inverse diagonal")
     output = k @ alpha + offset
     output[train] = yt - alpha / diag[:, None]
+    if return_fit:
+        return output, alpha, offset
     return output

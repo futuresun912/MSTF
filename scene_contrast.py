@@ -64,8 +64,12 @@ def kernels(x, n):
     yield k, ranked(local.reshape(wt.shape))
 
 
-def calibrate(z, yt):
-    """Ridge-logistic map per task. Newton systems have two unknowns each."""
+def calibrate(z, yt, *, return_fit=False):
+    """Ridge-logistic map per task. Newton systems have two unknowns each.
+
+    With return_fit=True also return the slope, intercept, training
+    mean and scale for applying the same map to new standardized scores.
+    """
     n = len(yt)
     x = z[:n]
     prior = logit(yt.mean(axis=0).clip(1.e-5, 1.-1.e-5))
@@ -83,7 +87,11 @@ def calibrate(z, yt):
         db = (gb-da*ab)/bb
         a -= da
         b -= db
-    return standardize(expit(a*z+b), n)
+    response = expit(a*z+b)
+    mapped = standardize(response, n)
+    if return_fit:
+        return mapped, a, b, response[:n].mean(0), response[:n].std(0).clip(min=1.e-6)
+    return mapped
 
 
 def raw_scores(base, contrast, weight, yt):

@@ -6,8 +6,20 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 ## Current results
 
+- [Scene texture and color profiles](SCENE_GEOMETRY.md) improve
+  accuracy over Joint on 9/10 fresh MSTF splits and 7/10 vMSTF
+  splits. Mean ACC rises from .87053 to .87188 for MSTF and from
+  .87080 to .87177 for vMSTF. AUC falls slightly to .81475 and
+  .81507. These supervised inputs remain optional. The
+  [fitted predictor](scene_geometry_predict.py) can score new
+  descriptor batches without refitting the kernels.
+- [Refitting all three product structures](MASKED.md) on 12 more
+  permutations per dataset supports same-label vMSTF interactions
+  on NUS-Object. ACC / AUC increase from .89976 / .90883 to
+  .90196 / .91239. The same comparison has mixed results on Scene
+  and Yeast. Masked fitting now supports factorized MSTF as well.
 - [NUS-Scene with fitted view weights](SCENE_POOL.md) gives MSTF
-  .87246 ACC / .82095 AUC and vMSTF .87173 / .82180 over 35 paired
+  .87246 ACC / .82095 AUC and vMSTF .87173 / .82180 over 35 earlier
   draws. Both exceed the paper's AUC means, while ACC remains about
   three percentage points below target. Ridge has the highest AUC.
   These results use supervised features.
@@ -15,9 +27,6 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
   evaluation. With two 39-dimensional PCA views, four-candidate NUS
   searches ran 1.50–4.10× faster. All 80 paired training objectives
   improved. Generalization varied by dataset and model size.
-- [Refitted controls](INTERACTIONS.md) support same-label products on
-  NUS-Object, with smaller gains on Yeast. The Scene ablation finds
-  little evidence of a consistent benefit from multiplicative terms.
 
 ### Choose a solver
 
@@ -28,7 +37,7 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 | Large rank product, modest row count | dual or profiled_dual | [Implicit cores](DUAL_CORE.md) and [profiled fitting](PROFILED.md) |
 | Two views, equal group sizes | paired or balanced | [Batched updates](BALANCE.md) |
 | Repeated fits on shared rows | AlignedViews | [Cached sufficient statistics](#aligned-two-view-fits) |
-| vMSTF with specified feature products | RestrictedViews | [Reduced designs](INTERACTIONS.md) |
+| Specified products, two-view MSTF or multi-view vMSTF | RestrictedViews | [Reduced designs and controls](MASKED.md) |
 
 Use validation data to compare settings. Faster convergence on the
 training objective can increase test error.
@@ -77,6 +86,10 @@ Q = {randn(10, 8), randn(10, 5)};
 a = mstf_fit(X, Y, [.001 .001 .001 .4], Q);
 b = mstf_fit(X, Y, [.001 .001], Q);
 disp(a.predictions)
+% One-based indices in the augmented views, 1 denotes a constant
+terms = [1 1; 2 1; 1 2; 2 2; 3 3];
+mask = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'restricted', terms);
+scores = mstf_restricted_predict(mask, Q);
 % Optional solvers, checked by demo_mstf
 c = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'aligned');
 d = mstf_fit(X, Y, [.001 .001], Q, 'aligned');
