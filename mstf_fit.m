@@ -2,7 +2,7 @@ function model = mstf_fit(views, targets, hyp, query, mode)
 %MSTF_FIT Fit MSTF or vMSTF through the Python solver using MAT v7 exchange.
 % views{g,v} is the unaugmented matrix for group g and view v.
 % targets{g} has one column per task sharing those rows.
-% query is an optional cell of view matrices to score on all tasks.
+% query is an optional cell of views in MATLAB linear (column-major) order.
 % hyp = [lambda1 lambda2 lambda3 alpha] selects MSTF.
 % hyp = [lambda1 lambda2] selects vMSTF.
 % Optional mode 'aligned' uses one group of two views, supervised L-BFGS
@@ -10,18 +10,23 @@ function model = mstf_fit(views, targets, hyp, query, mode)
 % and up to three sweeps. 'default' retains the original solver.
 % For two views and equal target sizes per group, 'paired' batches
 % MSTF sweeps. 'balanced' also optimizes view scales after each sweep.
+% For many latent products use 'dual' with MSTF. The result stores
+% references and coefficients in place of core. Score via mstf_dual_predict.
     if nargin < 5
         mode = 'default';
     end
     assert(ischar(mode) && isrow(mode) && ...
-           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced'})));
+           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced', 'dual'})));
     if nargin < 4
         query = {};
     end
-    assert(iscell(views) && iscell(targets) && size(views, 1) == numel(targets));
+    assert(iscell(views) && ismatrix(views) && iscell(targets) && size(views, 1) == numel(targets));
     assert(isvector(targets) && size(views, 2) >= 2);
     assert(iscell(query) && (isempty(query) || numel(query) == size(views, 2)));
-    assert(isnumeric(hyp) && isvector(hyp) && any(numel(hyp) == [2, 4]));
+    assert(isnumeric(hyp) && isreal(hyp) && isvector(hyp) && any(numel(hyp) == [2, 4]));
+    valid = @(x) (isnumeric(x) || islogical(x)) && isreal(x) && ismatrix(x) && ~issparse(x);
+    assert(all(cellfun(valid, views(:))) && all(cellfun(valid, targets(:))) && ...
+           all(cellfun(valid, query(:))), 'Expected dense real matrices.');
     root = fileparts(mfilename('fullpath'));
     work = tempname();
     [created, msg] = mkdir(work);

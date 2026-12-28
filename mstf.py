@@ -211,6 +211,10 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
     'paired' batches ALS and 'balanced' also normalizes the factor units
     after each sweep by minimizing the regularizer at fixed predictions.
 
+    'dual' uses sample-space ALS, returning a DualModel with predict(),
+    feature_norms() and an optional size-checked materialize() method.
+    This mode is intended for large rank products and modest sample counts.
+
     init is 'random', 'supervised', or a list of finite initial factors.
     Each initial factor has one row per augmented coordinate and one
     column per latent dimension, with gates already folded into it.
@@ -226,8 +230,9 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         raise ValueError("Each rank must be in [1, view dimension + 1]")
     ranks = list(map(int, ranks))
     ncols = sum(y.shape[1] for _, y in data)
-    _capacity(prod(ranks) * ncols, "Core")
-    _capacity(max(len(y) for _, y in data) * prod(ranks), "Projected design")
+    if solver != "dual":
+        _capacity(prod(ranks) * ncols, "Core")
+        _capacity(max(len(y) for _, y in data) * prod(ranks), "Projected design")
     _capacity(sum(d * r for d, r in zip(dims, ranks)), "Factors")
     if solver == "lbfgs":
         _capacity(prod(ranks) * ncols + sum(d * (r + 1) for d, r in zip(dims, ranks)),
@@ -248,13 +253,16 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         fs = _init(data, ranks, rng)
     else:
         raise ValueError("Unknown initialization")
+    if solver == "dual":
+        from dual_core import solve
+        return solve(data, dims, fs, penalties, k, max_iter, tol)
     if solver == "lbfgs" and k == 2:
         return _lbfgs(data, dims, fs, penalties, max_iter, tol)
     if solver in ("paired", "balanced"):
         from paired_als import solve
         return solve(data, dims, fs, penalties, k, max_iter, tol, solver == "balanced")
     if solver != "als":
-        raise ValueError("Use 'als', 'paired', 'balanced', or 'lbfgs' with k=2")
+        raise ValueError("Use 'als', 'dual', 'paired', 'balanced', or 'lbfgs' with k=2")
     g = _cores(data, fs, c)
     hist = []
     for _ in range(max_iter):

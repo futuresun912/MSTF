@@ -31,9 +31,9 @@ def run(directory):
         if len(params) != 2:
             raise ValueError("sparse_start requires two vMSTF penalties")
         model = fit_sparse_start(groups, params)
-    elif mode in ("paired", "balanced"):
+    elif mode in ("paired", "balanced", "dual"):
         if len(params) != 4:
-            raise ValueError("Paired ALS requires three penalties and alpha")
+            raise ValueError("This ALS mode requires three penalties and alpha")
         model = fit_mstf(groups, params[:3], params[3], solver=mode)
     elif mode != "default":
         raise ValueError("Unknown solver mode")
@@ -44,10 +44,19 @@ def run(directory):
     else:
         raise ValueError("Expected 2 or 4 hyperparameters")
     shape = [x.shape[1] for x in model.factors] or list(model.dims)
-    query = list(raw["query"].ravel())
-    out = dict(core=model.core.reshape(*shape, -1), factors=cells(model.factors),
-               scales=cells(model.scales), history=model.history,
+    # MATLAB linear indexing visits a cell array column by column.
+    query = list(raw["query"].ravel(order="F"))
+    out = dict(factors=cells(model.factors), scales=cells(model.scales),
+               history=model.history,
                predictions=model.predict(query) if query else np.empty((0, 0)))
+    if mode == "dual":
+        refs = np.empty((len(model.references), len(model.dims)), dtype=object)
+        for i, group in enumerate(model.references):
+            for j, projection in enumerate(group):
+                refs[i, j] = projection
+        out.update(references=refs, coefficients=cells(model.coefficients))
+    else:
+        out["core"] = model.core.reshape(*shape, -1)
     savemat(directory / "output.mat", out, oned_as="column")
 
 

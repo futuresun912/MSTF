@@ -22,3 +22,20 @@ for i = 1:numel(modes)
     fprintf('%s, %d penalties, %d iterations, score check passed.\n', ...
             modes{i}, min(3, numel(configs{i})), numel(fit.history));
 end
+% Different sample counts, different numbers of targets and three views.
+A = {randn(16,3), randn(16,4), randn(16,5);
+     randn(21,3), randn(21,4), randn(21,5)};
+B = {randn(16,1); randn(21,2)};
+query = {randn(11,3), randn(11,4), randn(11,5)};
+dual = mstf_fit(A, B, [.02 .03 .025 .5], query, 'dual');
+assert(~isfield(dual, 'core') && isequal(size(dual.predictions), [11,3]));
+assert(norm(dual.predictions - mstf_dual_predict(dual, query, 4), 'fro') < 1e-9);
+disp('Dual core scoring passed for two groups of three views.');
+% Four equal-width views expose row-major vs column-major query order.
+V = {randn(22,2), randn(22,2), randn(22,2), randn(22,2)};
+T = {V{2}(:,1) - 2*V{3}(:,2)};
+Q = {randn(5,2), randn(5,2); randn(5,2), randn(5,2)};
+m = mstf_fit(V, T, [.002 .002 .002 .65], Q, 'dual');
+assert(norm(m.predictions - mstf_dual_predict(m, Q)) < 1e-9);
+assert(norm(m.predictions - mstf_dual_predict(m, Q.')) > 1e-5);
+disp('MATLAB query order passed for a two-by-two view cell.');

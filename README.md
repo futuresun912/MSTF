@@ -4,6 +4,24 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 ## New results
 
+- [Sample-space cores](DUAL_CORE.md) avoid the product of all latent
+  widths in ALS training and prediction. Across 36 fixed-budget pairs
+  the largest score difference is below 2.2e−12. Training at rank four
+  is 11.90× faster at six views and 37.68× at seven views. Small rank
+  products still favor explicit ALS. The [Octave scorer](mstf_dual_predict.m)
+  can reuse a fitted dual model.
+- [Refitted interaction controls](INTERACTIONS.md) isolate the effect of
+  vMSTF products. On 12 fresh NUS-Object splits, allowing same-label
+  products improves AUC in all 12 and ACC in 10 over an independently
+  tuned additive fit. More products have little consistent benefit.
+  The interaction gain is much smaller on Yeast.
+- [NUS-Scene contrast kernels](SCENE_CONTRAST.md) improve both mean
+  metrics on 25 paired splits. MSTF reaches .87239 ACC / .81619 AUC
+  and vMSTF .87234 / .81880. Both ACCs and MSTF AUC remain below
+  the paper means. Ridge gives the highest mean AUC on these inputs.
+
+## Two-view and scaling studies
+
 - [Batched and balanced ALS](BALANCE.md) reduces mean population
   relative RMSE from .00024675 to .00015498 and improves support F1
   from .98532 to .99562 on 24 paired synthetic searches. Median search
@@ -117,6 +135,8 @@ d = mstf_fit(X, Y, [.001 .001], Q, 'aligned');
 e = mstf_fit(X, Y, [10 .1], Q, 'sparse_start');
 f = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'paired');
 g = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'balanced');
+h = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'dual');
+more_scores = mstf_dual_predict(h, Q);
 ```
 
 The aligned option requires one group with two small views. It uses
