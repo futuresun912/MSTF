@@ -2,7 +2,22 @@
 
 This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Mamitsuka, ECAI 2023](https://doi.org/10.3233/FAIA230561). It is an independent NumPy/SciPy implementation of the squared-loss models with a MATLAB/Octave interface. The [original MATLAB release](https://github.com/xywang27/MSTF/tree/fbe8359e5d50ac975b83cf25c6bd0770b61521ea) contains the supplement and the authors' synthetic data.
 
-## New experiments
+## Latest experiments
+
+- [NUS-Scene fusion](SCENE_FUSION.md) improves MSTF macro AUC on all ten
+  paired splits. On the original five, MSTF reaches .86880 ACC / .81945
+  AUC and vMSTF .87033 / .81762. Both AUCs clear the Table 3 means
+  there. Across all ten splits only vMSTF clears its AUC reference.
+  Both accuracies remain below the paper, and same-input ridge leads
+  mean AUC. Fusion adds preprocessing time.
+- [Separable variance initialization](SPARSE_START.md) raises vMSTF
+  support F1 from .73367 to .89706 on ten new synthetic problems.
+  This optional short run takes 74.88 ms median CPU time including the
+  pilot, compared with 138.73 ms for the previous warm start.
+- [Aligned two-view fits](#aligned-two-view-fits) reduce median CPU
+  time by factors of 1.45 to 2.12 on the earlier two-view workflow.
+
+## Earlier experiments
 
 - [Two views](REFINE.md) use per-view kernel scores. They exceed both
   Table 3 means for Yeast and NUS-Object on five paired splits and five
@@ -72,6 +87,51 @@ disp(a.predictions)
 - vMSTF chooses a primal or dual ridge system, shares a factorization across tasks with the same rows, and skips gates at or below 1e-12. Very large ridge systems use iterative least squares. The full interaction dimension still grows as the product of augmented view sizes.
 - The squared error is divided by twice the task sample count, matching the loss convention of the MATLAB demo. For a fixed row product w, minimizing the scale penalty gives `a = (2 λ₂ ||w||² / (k λ₁))^(1/(k+2))`. The solver preserves w when rebalancing the gate and coefficient row. At k = 1 this includes a factor of 2 from differentiating the squared coefficient penalty. The optimization path therefore differs from the released demo. Both objectives are nonconvex.
 - Array-size checks reject oversized interaction matrices, factor updates, explicit weights and L-BFGS state. The memory needed for a projected core still grows with the product of its ranks.
+
+## Aligned two-view fits
+
+For a single group with two small views and common rows,
+[AlignedViews](aligned.py) caches the augmented row products, their Gram
+matrix and the product with the targets. Construct a separate cache for
+each training split and input scale. For p = (d1 + 1)(d2 + 1), the cache
+uses O(np + p² + pT) space for n examples and T tasks. The Gram matrix
+is limited to four million entries. Use the standard solvers for wide
+views, multiple groups or mismatched rows.
+
+```python
+from aligned import AlignedViews
+
+cache = AlignedViews(x, y)  # training arrays from Quick start
+a = cache.mstf((.001, .001, .001), alpha=.5, seed=0)
+b = cache.vmstf((.001, .001))
+scores = a.predict(new)
+```
+
+Prepare the three [two-view datasets](REFINE.md), set the single-thread
+limits above, then run
+
+```sh
+python refine.py data --cached -o rerun_cached.csv
+python aligned_benchmark.py data -o rerun_timing.csv
+```
+
+[Paired benchmark](aligned_benchmark.csv) on seeds 0–4, median CPU seconds per split
+
+| Dataset | Earlier code | Cached | Speedup |
+|---|---:|---:|---:|
+| Yeast | 2.777 | 1.312 | 2.12× |
+| NUS-Object | 2.054 | 1.413 | 1.45× |
+| NUS-Scene | 4.112 | 1.948 | 2.11× |
+
+The benchmark alternates execution order and includes feature mapping,
+validation, fitting and scoring for MSTF, vMSTF and ridge. It excludes
+file loading and uses the earlier descriptors throughout. The cached
+workflow also uses a triangular solve for the kernel leave-one-out
+diagonal. Each split's CPU time is repeated across its three model
+rows. Count it once. All 15 splits ran faster on this host. The 45 fits
+matched in selected settings, iteration counts and test accuracy. One
+NUS-Scene MSTF AUC changed by less than 0.00000642. The remaining AUCs
+were identical. Floating-point operation order can change L-BFGS steps.
 
 ## Synthetic evidence
 

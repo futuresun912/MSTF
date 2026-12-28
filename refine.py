@@ -8,6 +8,7 @@ import numpy as np
 from scipy.io import loadmat
 from scipy.linalg import cho_factor, cho_solve
 
+from aligned import AlignedViews, deleted_kernel_scores
 from evaluate import scores, split
 from mstf import fit_mstf, fit_vmstf
 
@@ -68,7 +69,7 @@ def kernel_scores(k, train, yt, reg):
     return output
 
 
-def map_views(name, x, train, yt):
+def map_views(name, x, train, yt, *, cached=False):
     """Separate kernel regressions for each view with shared multiple RHS."""
     if name == "yeast":
         parts = [[x[:, :79]], [x[:, 79:]]]
@@ -88,14 +89,23 @@ def map_views(name, x, train, yt):
             for transform, bandwidth in recipe:
                 k += radial(block, train, transform, bandwidth)
         k /= len(group) * len(recipe)
-        pred = kernel_scores(k, train, yt, regularizer)
+        solve = deleted_kernel_scores if cached else kernel_scores
+        pred = solve(k, train, yt, regularizer)
         z = (pred - pred[train].mean(0)) / pred[train].std(0).clip(min=1e-6)
         views.append(z)
     return views
 
 
-def fit(method, z, yt, scale, alpha, reg, seed):
+def fit(method, z, yt, scale, alpha, reg, seed, *, cache=None):
     """Return a predictor on unscaled features in standardized target units."""
+    if cache is not None and method in ("MSTF", "vMSTF"):
+        if scale not in cache:
+            cache[scale] = AlignedViews([scale*x for x in z], yt)
+        if method == "MSTF":
+            model = cache[scale].mstf((reg,)*3, alpha, max_iter=80, tol=1e-5, seed=seed)
+        else:
+            model = cache[scale].vmstf((reg,)*2, max_iter=40, tol=1e-5)
+        return lambda views: model.predict([scale*x for x in views]), len(model.history)
     train = [scale * x for x in z]
     if method == "ridge":
         design = np.hstack(train)
@@ -113,14 +123,15 @@ def fit(method, z, yt, scale, alpha, reg, seed):
     return lambda views: model.predict([scale * x for x in views]), len(model.history)
 
 
-def choose(method, train, yt, val, yv, seed):
+def choose(method, train, yt, val, yv, seed, *, cached=False):
+    cache = {} if cached else None
     offset = yt.mean(0)
     std = yt.std(0).clip(min=.1)
     candidates = []
     tic = perf_counter()
     for scale, alpha, reg in GRIDS[method]:
         start = perf_counter()
-        predict, iterations = fit(method, train, (yt - offset) / std, scale, alpha, reg, seed)
+        predict, iterations = fit(method, train, (yt - offset) / std, scale, alpha, reg, seed, cache=cache)
         elapsed = perf_counter() - start
         val_acc, val_auc, _ = scores(yv, predict(val) * std + offset)
         merit = (val_acc + val_auc) / 2
@@ -139,18 +150,18 @@ def additive(predict, views):
     return predict([a, right]) + predict([left, b]) - predict([left, right])
 
 
-def run(name, raw, targets, seed):
+def run(name, raw, targets, seed, *, cached=False):
     order = split(len(targets), seed, None if name == "yeast" else 2000)
     idx = np.concatenate(order)
     nt, nv = len(order[0]), len(order[1])
     train, val, test = np.split(np.arange(len(idx)), [nt, nt + nv])
     y = targets[idx]
     start = perf_counter()
-    views = map_views(name, raw[idx], train, y[train])
+    views = map_views(name, raw[idx], train, y[train], cached=cached)
     prep = perf_counter() - start
     zt, zv, zq = ([x[i] for x in views] for i in (train, val, test))
     for method in GRIDS:
-        predict, row = choose(method, zt, y[train], zv, y[val], seed)
+        predict, row = choose(method, zt, y[train], zv, y[val], seed, cached=cached)
         p = predict(zq)
         acc, auc, eligible = scores(y[test], p)
         q = additive(predict, zq) if method != "ridge" else p
@@ -160,7 +171,7 @@ def run(name, raw, targets, seed):
                    interaction_rms=np.sqrt(np.mean((p - q)**2)), prep_seconds=prep, **row)
 
 
-def benchmark(directory, names, cohorts):
+def benchmark(directory, names, cohorts, *, cached=False):
     for name in names:
         data = loadmat(directory / (name + ".mat"))
         raw = data["data"].astype(float, copy=False)
@@ -171,7 +182,7 @@ def benchmark(directory, names, cohorts):
             raise ValueError(f"Unexpected {name} layout")
         for cohort in cohorts:
             for seed in COHORTS[cohort]:
-                for row in run(name, raw, y, seed):
+                for row in run(name, raw, y, seed, cached=cached):
                     yield {"cohort": cohort, **row}
         del raw, y, data
 
@@ -181,10 +192,12 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--datasets", nargs="+", choices=DATASETS, default=DATASETS)
     parser.add_argument("--cohorts", nargs="+", choices=list(COHORTS), default=list(COHORTS))
-    parser.add_argument("-o", type=Path, default=Path("refine.csv"))
+    parser.add_argument("--cached", action="store_true", help="Use aligned two-view statistics")
+    parser.add_argument("-o", type=Path)
     args = parser.parse_args()
-    with args.o.open("w", newline="") as file:
-        for i, row in enumerate(benchmark(args.directory, args.datasets, args.cohorts)):
+    output = args.o or Path("refine_cached.csv" if args.cached else "refine.csv")
+    with output.open("w", newline="") as file:
+        for i, row in enumerate(benchmark(args.directory, args.datasets, args.cohorts, cached=args.cached)):
             if i == 0:
                 writer = csv.DictWriter(file, fieldnames=row, lineterminator="\n")
                 writer.writeheader()
