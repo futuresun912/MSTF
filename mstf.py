@@ -124,6 +124,45 @@ class Model:
             out[i:i+batch_size] = _outer(_project(block, self.factors)) @ self.core
         return out
 
+    def predict_tasks(self, views, *, batch_size=None):
+        """Score different rows for each task with two unaugmented views.
+
+        Each array has shape (tasks, rows, features). Return (tasks, rows)
+        in model order without forming cross-task prediction matrices.
+        """
+        if len(views) != 2 or len(self.dims) != 2:
+            raise ValueError("Task-specific scoring requires two views")
+        tasks = self.core.shape[1]
+        xs = [np.asarray(x) for x in views]
+        if (any(x.ndim != 3 or not x.size or x.shape[0] != tasks
+                or x.shape[2]+1 != d or x.dtype.kind not in "iufb"
+                or not np.isfinite(x).all() for x, d in zip(xs, self.dims))
+                or xs[0].shape[1] != xs[1].shape[1]):
+            raise ValueError("Expected aligned task by row by feature arrays")
+        n = xs[0].shape[1]
+        ranks = [f.shape[1] for f in self.factors] or self.dims
+        scale = tasks * max(*ranks, *self.dims)
+        if batch_size is None:
+            batch_size = max(1, 2_000_000 // scale)
+        if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
+            raise ValueError("Use a positive integer batch size")
+        _capacity(min(n, int(batch_size))*scale, "Task-specific predictions")
+        g = self.core.T.reshape(tasks, *ranks)
+        out = np.empty((tasks, n))
+        for start in range(0, n, batch_size):
+            sl = slice(start, start+batch_size)
+            z = []
+            for v, x in enumerate(xs):
+                block = x[:, sl].astype(float, copy=False)
+                if self.factors:
+                    f = self.factors[v]
+                    z.append(block @ f[1:] + f[0])
+                else:
+                    one = np.ones((*block.shape[:2], 1))
+                    z.append(np.concatenate((one, block), axis=2))
+            out[:, sl] = np.einsum('tni,tni->tn', z[0] @ g, z[1])
+        return out
+
     def weights(self, max_entries=10_000_000):
         """Materialize weights for diagnostics only. Last axis is task."""
         if prod(self.dims) * self.core.shape[1] > max_entries:
@@ -211,6 +250,11 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
     'paired' batches ALS and 'balanced' also normalizes the factor units
     after each sweep by minimizing the regularizer at fixed predictions.
 
+    'profiled' uses two-view L-BFGS with k=2 and solves the cores
+    analytically at every evaluation. It supports unequal group sizes.
+    'profiled_dual' uses the same objective in sample coordinates for
+    two or more views and returns a DualModel without forming any core.
+
     'dual' uses sample-space ALS, returning a DualModel with predict(),
     feature_norms() and an optional size-checked materialize() method.
     This mode is intended for large rank products and modest sample counts.
@@ -230,7 +274,7 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         raise ValueError("Each rank must be in [1, view dimension + 1]")
     ranks = list(map(int, ranks))
     ncols = sum(y.shape[1] for _, y in data)
-    if solver != "dual":
+    if solver not in ("dual", "profiled_dual"):
         _capacity(prod(ranks) * ncols, "Core")
         _capacity(max(len(y) for _, y in data) * prod(ranks), "Projected design")
     _capacity(sum(d * r for d, r in zip(dims, ranks)), "Factors")
@@ -253,6 +297,9 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         fs = _init(data, ranks, rng)
     else:
         raise ValueError("Unknown initialization")
+    if solver in ("profiled", "profiled_dual") and k == 2:
+        from profiled import solve
+        return solve(data, dims, fs, penalties, max_iter, tol, implicit=solver == "profiled_dual")
     if solver == "dual":
         from dual_core import solve
         return solve(data, dims, fs, penalties, k, max_iter, tol)
@@ -262,7 +309,7 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         from paired_als import solve
         return solve(data, dims, fs, penalties, k, max_iter, tol, solver == "balanced")
     if solver != "als":
-        raise ValueError("Use 'als', 'dual', 'paired', 'balanced', or 'lbfgs' with k=2")
+        raise ValueError("Use 'als', 'dual', 'paired', 'balanced', or use 'profiled', 'profiled_dual' or 'lbfgs' with k=2")
     g = _cores(data, fs, c)
     hist = []
     for _ in range(max_iter):

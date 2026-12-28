@@ -31,9 +31,9 @@ def run(directory):
         if len(params) != 2:
             raise ValueError("sparse_start requires two vMSTF penalties")
         model = fit_sparse_start(groups, params)
-    elif mode in ("paired", "balanced", "dual"):
+    elif mode in ("paired", "balanced", "dual", "profiled", "profiled_dual"):
         if len(params) != 4:
-            raise ValueError("This ALS mode requires three penalties and alpha")
+            raise ValueError("This MSTF mode requires three penalties and alpha")
         model = fit_mstf(groups, params[:3], params[3], solver=mode)
     elif mode != "default":
         raise ValueError("Unknown solver mode")
@@ -49,7 +49,7 @@ def run(directory):
     out = dict(factors=cells(model.factors), scales=cells(model.scales),
                history=model.history,
                predictions=model.predict(query) if query else np.empty((0, 0)))
-    if mode == "dual":
+    if mode in ("dual", "profiled_dual"):
         refs = np.empty((len(model.references), len(model.dims)), dtype=object)
         for i, group in enumerate(model.references):
             for j, projection in enumerate(group):

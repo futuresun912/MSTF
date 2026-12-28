@@ -39,3 +39,10 @@ m = mstf_fit(V, T, [.002 .002 .002 .65], Q, 'dual');
 assert(norm(m.predictions - mstf_dual_predict(m, Q)) < 1e-9);
 assert(norm(m.predictions - mstf_dual_predict(m, Q.')) > 1e-5);
 disp('MATLAB query order passed for a two-by-two view cell.');
+% Both profiled solvers share the scoring formats of their ALS counterparts.
+u = mstf_fit(X, Y, [.002 .004 .001 .4], {left(:,2:end), right(:,2:end)}, 'profiled');
+W = u.factors{1} * u.core(:,:,1) * u.factors{2}';
+assert(max(abs(u.predictions(:,1) - sum((left*W).*right,2))) < 1e-9);
+v = mstf_fit(A, B, [.02 .03 .025 .5], query, 'profiled_dual');
+assert(norm(v.predictions - mstf_dual_predict(v, query, 3), 'fro') < 1e-9);
+disp('Explicit and implicit profiled scoring passed.');

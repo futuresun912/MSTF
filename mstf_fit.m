@@ -10,13 +10,15 @@ function model = mstf_fit(views, targets, hyp, query, mode)
 % and up to three sweeps. 'default' retains the original solver.
 % For two views and equal target sizes per group, 'paired' batches
 % MSTF sweeps. 'balanced' also optimizes view scales after each sweep.
+% 'profiled' solves the two-view core exactly during L-BFGS.
+% 'profiled_dual' works with two or more views and uses mstf_dual_predict.
 % For many latent products use 'dual' with MSTF. The result stores
 % references and coefficients in place of core. Score via mstf_dual_predict.
     if nargin < 5
         mode = 'default';
     end
     assert(ischar(mode) && isrow(mode) && ...
-           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced', 'dual'})));
+           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced', 'dual', 'profiled', 'profiled_dual'})));
     if nargin < 4
         query = {};
     end
