@@ -42,11 +42,13 @@ def _capacity(entries, what, limit=25_000_000):
         raise MemoryError(f"{what} requires {entries:,} entries. Reduce ranks, features or batch size")
 
 
-def _outer(xs):
+def _outer(xs, prefixes=None):
     """Row-wise outer product in C order, last view varying fastest."""
     _capacity(len(xs[0]) * prod(x.shape[1] for x in xs), "Row product")
     z = xs[0]
     for x in xs[1:]:
+        if prefixes is not None:
+            prefixes.append(z)
         z = (z[:, :, None] * x[:, None, :]).reshape(len(z), -1)
     return z
 
@@ -106,8 +108,21 @@ class Model:
     history: list
     scales: list
 
-    def predict(self, views):
-        return _outer(_project(_views(views, self.dims), self.factors)) @ self.core
+    def predict(self, views, *, batch_size=None):
+        """Score rows in chunks to cap the temporary interaction design."""
+        xs = _views(views, self.dims)
+        n = len(xs[0])
+        if batch_size is None:
+            batch_size = max(1, 4_000_000 // len(self.core))
+        if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
+            raise ValueError("batch_size must be a positive integer")
+        if n <= batch_size:
+            return _outer(_project(xs, self.factors)) @ self.core
+        out = np.empty((n, self.core.shape[1]))
+        for i in range(0, n, batch_size):
+            block = [x[i:i+batch_size] for x in xs]
+            out[i:i+batch_size] = _outer(_project(block, self.factors)) @ self.core
+        return out
 
     def weights(self, max_entries=10_000_000):
         """Materialize weights for diagnostics only. Last axis is task."""
@@ -242,15 +257,23 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
     return Model(dims, fs, g, hist, [_scale(f, a, b, k) for f in fs])
 
 
-def fit_vmstf(groups, penalties=(1e3, 1.), *, k=1, max_iter=1000, tol=1e-4):
-    """Fit Eq. (9), p=2. Share a Cholesky factor across aligned tasks."""
+def fit_vmstf(groups, penalties=(1e3, 1.), *, k=1, max_iter=1000, tol=1e-4,
+              init_scale=None):
+    """Fit Eq. (9), p=2. Share a Cholesky factor across aligned tasks.
+
+    An optional flat, strictly positive gate vector follows the same
+    row-major interaction order as the design. The default is all ones.
+    """
     _options(penalties, 2, k, max_iter, tol)
     data, dims = _groups(groups)
     if prod(dims) * sum(len(y) + y.shape[1] for _, y in data) > 25_000_000:
         raise MemoryError("Full interactions too large for vMSTF. Use fit_mstf")
     data = [(_outer(xs), y) for xs, y in data]
     a, b = penalties
-    scale = np.ones(prod(dims))
+    scale = np.ones(prod(dims)) if init_scale is None else np.asarray(init_scale, float)
+    if (scale.shape != (prod(dims),) or not np.isfinite(scale).all()
+            or np.any(scale <= 1e-12)):
+        raise ValueError("One positive initial gate above 1e-12 per interaction required")
     hist = []
     for _ in range(max_iter):
         blocks = []
@@ -279,7 +302,7 @@ def fit_vmstf(groups, penalties=(1e3, 1.), *, k=1, max_iter=1000, tol=1e-4):
     return Model(dims, [], combined, hist, [scale])
 
 
-def _objective(params, shapes, data, penalties):
+def _objective(params, shapes, data, penalties, moments=None):
     """Joint value and analytical gradients without a factor-sized Gram matrix."""
     a, b, c = penalties
     blocks = np.split(params, np.cumsum([prod(s) for s in shapes[:-1]]))
@@ -290,29 +313,39 @@ def _objective(params, shapes, data, penalties):
     dg = 2 * c * g
     val = c * np.sum(g ** 2)
     start = 0
+    if moments is not None:
+        value, grads, core_grad = moments.loss_grad(factors, g)
+        val += value
+        dg += core_grad
     for xs, y in data:
         end = start + y.shape[1]
         core = g[:, start:end]
         zs = _project(xs, factors)
-        z = _outer(zs)
+        # Differentiate each prefix once. Ranks of one can make the sum
+        # of prefix lengths unusually large, so cap that extra storage.
+        ranks = [u.shape[1] for u in zs]
+        keep = len(zs) > 2 and len(y)*sum(np.cumprod(ranks[:-1])) <= 12_000_000
+        prefixes = [] if keep else None
+        z = _outer(zs, prefixes)
         err = z @ core - y
         val += np.sum(err ** 2) / (2 * len(y))
         err /= len(y)
         dg[:, start:end] += z.T @ err
-        ranks = [u.shape[1] for u in zs]
-        if len(zs) > 2:
-            # Reuse one contraction across all views, regardless of task count.
-            dz = (err @ core.T).reshape(len(y), *ranks)
-        for v, x in enumerate(xs):
-            other = _outer(zs[:v] + zs[v + 1:])
-            if len(zs) == 2:
+        del z
+        if len(zs) == 2:
+            for v, x in enumerate(xs):
+                other = zs[1-v]
                 unfold = np.moveaxis(core.reshape(*ranks, -1), v, -2)
                 h = (other @ unfold.reshape(other.shape[1], -1)).reshape(len(y), ranks[v], -1)
-                proj_grad = np.einsum("nrt,nt->nr", h, err)
-            else:
-                block = np.moveaxis(dz, v + 1, -1).reshape(len(y), -1, ranks[v])
-                proj_grad = np.einsum("ns,nsr->nr", other, block)
-            grads[v] += x.T @ proj_grad
+                grads[v] += x.T @ np.einsum("nrt,nt->nr", h, err)
+        else:
+            dz = err @ core.T
+            for v in range(len(zs)-1, 0, -1):
+                prev = prefixes.pop() if keep else _outer(zs[:v])
+                block = dz.reshape(len(y), -1, ranks[v])
+                grads[v] += xs[v].T @ np.einsum("np,npr->nr", prev, block)
+                dz = np.einsum("npr,nr->np", block, zs[v])
+            grads[0] += xs[0].T @ dz
         start = end
     out = []
     for s, f, df in zip(scales, cs, grads):
@@ -322,13 +355,13 @@ def _objective(params, shapes, data, penalties):
     return val, np.concatenate(out + [dg.ravel()])
 
 
-def _lbfgs(data, dims, fs, penalties, max_iter, tol):
+def _lbfgs(data, dims, fs, penalties, max_iter, tol, moments=None):
     a, b, c = penalties
     params = []
     for f in fs:
         s = np.maximum(_scale(f, a, b, 2), 1e-6)[:, None]
         params.extend((s, f / s))
-    params.append(_cores(data, fs, c))
+    params.append(_cores(data, fs, c) if moments is None else moments.initial_core(fs, c))
     shapes = [p.shape for p in params]
     x = np.concatenate([p.ravel() for p in params])
     hist = []
@@ -338,7 +371,7 @@ def _lbfgs(data, dims, fs, penalties, max_iter, tol):
         if _stop(hist, tol):
             raise StopIteration
 
-    result = minimize(_objective, x, args=(shapes, data, penalties), method="L-BFGS-B",
+    result = minimize(_objective, x, args=(shapes, data, penalties, moments), method="L-BFGS-B",
                       jac=True, callback=record,
                       options={"ftol": 0., "gtol": 1e-8, "maxiter": max_iter})
     if result.status not in (0, 1, 99):

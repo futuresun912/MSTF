@@ -2,6 +2,25 @@
 
 This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Mamitsuka, ECAI 2023](https://doi.org/10.3233/FAIA230561). It is an independent NumPy/SciPy implementation of the squared-loss models with a MATLAB/Octave interface. The [original MATLAB release](https://github.com/xywang27/MSTF/tree/fbe8359e5d50ac975b83cf25c6bd0770b61521ea) contains the supplement and the authors' synthetic data.
 
+## New experiments
+
+- [Two views](REFINE.md) use per-view kernel scores. They exceed both
+  Table 3 means for Yeast and NUS-Object on five paired splits and five
+  additional splits. On NUS-Scene the primary MSTF accuracy / AUC is
+  .86953 / .81454 versus .905 / .817. vMSTF reaches .86847 / .81398
+  versus .903 / .809. The label pool differs by two rows.
+  On [five more Scene permutations](SCENE.md) neither method
+  consistently clears the published reference means.
+- [Six views](SIX_REFINE.md) use one training-only score per task and
+  view, with cached Gram matrices, batched validation and exact
+  interaction ablations. The [earlier projections](SIX_VIEWS.md)
+  remain available for paired comparisons.
+- The two extensions use supervised preprocessing. Each training score
+  excludes its row's own label for the fixed feature map. Same-input
+  ridge is a strong baseline. On NUS-Object, vMSTF improves accuracy
+  on nine of ten splits and AUC on nine of ten against this control.
+  Interaction gains vary across datasets.
+
 ## Quick start
 
 Use Python 3.10 or later. The commands below run a self-contained example and numerical tests. Set the thread limits before starting Python for reproducible CPU benchmarks.
@@ -29,7 +48,7 @@ new = [rng.normal(size=(20, d)) for d in (10, 8)]
 scores = low_rank.predict(new)  # 20 by 2
 ```
 
-The solver prepends a constant to each view. Predictions are continuous and ordered by group, then by task. Large models can be used without constructing the weights. For small examples, `model.weights()` returns an array with one axis per augmented view and a final task axis. `model.history` records the objective after accepted sweeps or optimizer iterations.
+The solver prepends a constant to each view. Predictions are continuous and ordered by group, then by task. Large models can be used without constructing the weights. For small examples, `model.weights()` returns an array with one axis per augmented view and a final task axis. The optional `model.predict(new, batch_size=256)` bounds the temporary interaction design. `model.history` records the objective after accepted sweeps or optimizer iterations.
 
 ### MATLAB and Octave
 
@@ -49,7 +68,7 @@ disp(a.predictions)
 ## Numerical changes
 
 - The two models implement Eqs. (9) and (12) with p = 2. The default k values are 1 for vMSTF and 2 for MSTF, as in the main experiments. The p = 1 variants are outside the scope of this implementation.
-- MSTF projects the views before forming row products. The alternating solver contracts each view against the other projected views, avoiding explicit Kronecker matrices. A joint L-BFGS solver with analytical gradients is available for k = 2. It absorbs gate signs into the corresponding factor rows, preserving the nonnegative-gate representation. For more than two views, it contracts all tasks once and reuses that derivative.
+- MSTF projects the views before forming row products. The alternating solver contracts each view against the other projected views, avoiding explicit Kronecker matrices. A joint L-BFGS solver with analytical gradients is available for k = 2. It absorbs gate signs into the corresponding factor rows, preserving the nonnegative-gate representation. For more than two views, the backward pass contracts the residuals once, then differentiates row-product prefixes in reverse order. It recomputes the prefixes when caching them would exceed the memory budget.
 - vMSTF chooses a primal or dual ridge system, shares a factorization across tasks with the same rows, and skips gates at or below 1e-12. Very large ridge systems use iterative least squares. The full interaction dimension still grows as the product of augmented view sizes.
 - The squared error is divided by twice the task sample count, matching the loss convention of the MATLAB demo. For a fixed row product w, minimizing the scale penalty gives `a = (2 λ₂ ||w||² / (k λ₁))^(1/(k+2))`. The solver preserves w when rebalancing the gate and coefficient row. At k = 1 this includes a factor of 2 from differentiating the squared coefficient penalty. The optimization path therefore differs from the released demo. Both objectives are nonconvex.
 - Array-size checks reject oversized interaction matrices, factor updates, explicit weights and L-BFGS state. The memory needed for a projected core still grows with the product of its ranks.
@@ -69,6 +88,43 @@ Using all 100 samples of each of five tasks for the Figure 2 recovery diagnostic
 The default penalties are (1000, 1) and (0.1, 0.1, 0.1), respectively. MSTF uses rank 4 in both views. On the authors' file, the relative population RMSE at ranks 2 through 6 was 0.72875, 0.38441, 0.000190, 0.000196 and 0.000231. This is an analytic prediction error against the noiseless teacher under the specified Gaussian feature distribution. The true rank minimized this error in that example. On the independent default draw, rank 5 slightly outperformed rank 4. Both examples show a sharp improvement approaching rank 4. The stronger claim of an invariably optimal true rank needs more evidence.
 
 Run `python recovery.py` for a [ten-draw check](recovery.csv) on seeds 0–9. With both ranks set to four, mean support F1 was 0.99758 and support AUC was 1.00000. Eight runs had perfect F1 at the fixed relative threshold. The mean vMSTF F1 and AUC were 0.59766 and 0.72513. Rank four minimized relative population RMSE on 4 of 10 draws, rank five on 5 and rank six on 1. The rank sweep is a diagnostic on known teachers and is excluded from real-data tuning.
+
+### Optional vMSTF initialization
+
+The original vMSTF fit often misses weak fibers. A second fit initialized
+with marginal energies of the first recovers more of the support in
+these experiments. [support.py](support.py) uses no true weights or
+known count of active fibers in either fit. First run the default
+vMSTF on the training data. For each of the two modes, take the norm
+of each corresponding slice of the pilot weight tensor. Normalize the
+outer product of the two norm vectors to unit RMS, clip to [1e−5, 1e5]
+and square to initialize the positive gates. Use penalties (100, 1).
+The solver accepts a custom flat gate vector via `init_scale`.
+The original all-ones initialization remains the default.
+
+Development on seeds 1300–1302 used 80 training and 20 validation
+responses per task. We compared powers 0, .5, 1 and 2 and first penalties
+100 and 1000 by mean validation squared error normalized by each task's
+response energy. The pilot and validation fits use only the first 80
+rows. The frozen schedule then uses all 100 examples for the [recovery
+diagnostic](support.csv) on the authors' example and ten additional
+independent draws (10–19), with the same relative threshold as above.
+
+| vMSTF | Authors' F1 / AUC | Ten draws, mean F1 / AUC | Mean relative error | Mean CPU per draw |
+|---|---|---|---:|---:|
+| Original | .60825 / .73390 | .60888 / .73121 | .33033 | .132 s |
+| Penalty change alone | .62069 / .75119 | .64675 / .76254 | .31033 | .142 s |
+| Marginal warm start | .80000 / .83808 | .76558 / .82598 | .19092 | .194 s |
+
+The new final fit takes 20.4 sweeps on average. Including the pilot
+increases total time. This diagnostic concerns support recovery on a
+planted two-view structure. It is separate from real-data tuning and
+the faster small-view solver. To repeat it, use
+
+```sh
+python support.py data/synthetic.mat --development
+python support.py data/synthetic.mat -o rerun_support.csv
+```
 
 ### Efficiency check
 
