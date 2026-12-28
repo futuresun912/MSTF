@@ -31,6 +31,10 @@ def run(directory):
         if len(params) != 2:
             raise ValueError("sparse_start requires two vMSTF penalties")
         model = fit_sparse_start(groups, params)
+    elif mode in ("paired", "balanced"):
+        if len(params) != 4:
+            raise ValueError("Paired ALS requires three penalties and alpha")
+        model = fit_mstf(groups, params[:3], params[3], solver=mode)
     elif mode != "default":
         raise ValueError("Unknown solver mode")
     elif len(params) == 2:

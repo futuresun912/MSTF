@@ -50,6 +50,14 @@ class PilotTests(unittest.TestCase):
         assert_allclose(model.history, ref.history)
         self.assertTrue(np.all(np.diff(model.history) <= 0))
 
+    def test_symmetric_inverse(self):
+        for groups in (self.groups, self.groups[:1], self.groups[1:]*2):
+            assert_allclose(pilot_scales(groups, symmetric=True),
+                            pilot_scales(groups), rtol=1.e-7, atol=1.e-9)
+            a, b = [fit_sparse_start(groups, symmetric=s) for s in (False, True)]
+            assert_allclose(a.history, b.history, rtol=1.e-7, atol=1.e-9)
+            assert_allclose(a.weights(), b.weights(), rtol=1.e-7, atol=1.e-9)
+
     def test_degenerate_and_limits(self):
         groups = [([np.zeros((5, 2))]*2, np.zeros(5))]
         assert_allclose(pilot_scales(groups), 1.)

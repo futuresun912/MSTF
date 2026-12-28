@@ -8,11 +8,13 @@ function model = mstf_fit(views, targets, hyp, query, mode)
 % Optional mode 'aligned' uses one group of two views, supervised L-BFGS
 % for MSTF, cached ridge for vMSTF. 'sparse_start' runs the vMSTF pilot
 % and up to three sweeps. 'default' retains the original solver.
+% For two views and equal target sizes per group, 'paired' batches
+% MSTF sweeps. 'balanced' also optimizes view scales after each sweep.
     if nargin < 5
         mode = 'default';
     end
     assert(ischar(mode) && isrow(mode) && ...
-           any(strcmp(mode, {'default', 'aligned', 'sparse_start'})));
+           any(strcmp(mode, {'default', 'aligned', 'sparse_start', 'paired', 'balanced'})));
     if nargin < 4
         query = {};
     end

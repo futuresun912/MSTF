@@ -2,7 +2,24 @@
 
 This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Mamitsuka, ECAI 2023](https://doi.org/10.3233/FAIA230561). It is an independent NumPy/SciPy implementation of the squared-loss models with a MATLAB/Octave interface. The [original MATLAB release](https://github.com/xywang27/MSTF/tree/fbe8359e5d50ac975b83cf25c6bd0770b61521ea) contains the supplement and the authors' synthetic data.
 
-## Latest experiments
+## New results
+
+- [Batched and balanced ALS](BALANCE.md) reduces mean population
+  relative RMSE from .00024675 to .00015498 and improves support F1
+  from .98532 to .99562 on 24 paired synthetic searches. Median search
+  CPU drops from .388 to .280 s. Batching alone takes .259 s with
+  unchanged scores. A separate symmetric vMSTF pilot is 1.32× faster.
+- [Full width and view sweeps](FIGURE3.md) distinguish recovery of
+  planted rank from the rank with the lowest prediction error.
+  At a fixed three-sweep budget vMSTF is faster at two and three
+  views. MSTF leads from four views and is 12.31× faster at six.
+- [NUS-Scene residuals](SCENE_RESIDUAL.md) combine pooled descriptors
+  with per-label offsets. Across 15 paired splits, MSTF and vMSTF
+  reach .87104 / .81235 and .87101 / .81439 ACC / AUC. On five new
+  splits both clear the paper AUC means, as does the previous pipeline.
+  ACC remains below both paper targets. Same-input ridge leads mean AUC.
+
+## Earlier experiments
 
 - [Rank selection](RANK_PATH.md) initializes MSTF from the singular
   directions of an initial vMSTF fit. On 15 high-signal synthetic
@@ -98,6 +115,8 @@ disp(a.predictions)
 c = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'aligned');
 d = mstf_fit(X, Y, [.001 .001], Q, 'aligned');
 e = mstf_fit(X, Y, [10 .1], Q, 'sparse_start');
+f = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'paired');
+g = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'balanced');
 ```
 
 The aligned option requires one group with two small views. It uses

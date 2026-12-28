@@ -5,9 +5,9 @@ Y = {X{1}(:, 1:2) .* X{2}(:, 2:3)};
 Q = {randn(20, 7), randn(20, 5)};
 left = [ones(20, 1), Q{1}];
 right = [ones(20, 1), Q{2}];
-modes = {'default','default','aligned','aligned','sparse_start'};
+modes = {'default','default','aligned','aligned','sparse_start','paired','balanced'};
 configs = {[.001 .001 .001 .4], [.001 .001], [.001 .001 .001 .4], ...
-           [.001 .001], [10 .1]};
+           [.001 .001], [10 .1], [.001 .001 .001 .4], [.001 .001 .001 .4]};
 for i = 1:numel(modes)
     fit = mstf_fit(X, Y, configs{i}, Q, modes{i});
     assert(all(diff(fit.history) <= 1e-10));

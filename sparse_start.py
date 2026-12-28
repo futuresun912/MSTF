@@ -10,13 +10,14 @@ from time import process_time
 
 import numpy as np
 from scipy.linalg import cho_factor, cho_solve
+from scipy.linalg.lapack import dpotri
 
 from mstf import _capacity, _groups, fit_vmstf
 from support import initial_gates
 from synthetic import generate, load, recovery
 
 
-def _evidence(data, a, b, noise):
+def _evidence(data, a, b, noise, *, symmetric=False, triangle=None):
     """Response and leverage terms for each feature, summed across tasks."""
     mag = np.zeros((len(a), len(b)))
     left = np.zeros_like(a)
@@ -27,7 +28,16 @@ def _evidence(data, a, b, noise):
         n, tasks = y.shape
         kernel.flat[::n+1] += noise * np.trace(kernel)/n
         factor = cho_factor(kernel, overwrite_a=True, check_finite=True)
-        inv = cho_solve(factor, np.eye(n), check_finite=False)
+        if symmetric:
+            # POTRI overwrites the upper Cholesky factor with one triangle
+            # of the symmetric inverse. The leverage terms need both halves.
+            inv, info = dpotri(factor[0], lower=0, overwrite_c=True)
+            if info:
+                raise np.linalg.LinAlgError(f"Cholesky inversion failed (info={info})")
+            idx = triangle if triangle is not None else np.tril_indices(n, -1)
+            inv[idx] = inv.T[idx]
+        else:
+            inv = cho_solve(factor, np.eye(n), check_finite=False)
         # Diagonal of the log determinant derivative, one entry per feature.
         left += np.einsum('ni,ni->i', x, (inv*gz) @ x) * tasks
         right += np.einsum('ni,ni->i', z, (inv*gx) @ z) * tasks
@@ -47,9 +57,11 @@ def _update(old, stats, power):
     return np.maximum(updated/updated.mean(), 1.e-10)
 
 
-def pilot_scales(groups, *, steps=14, power=1.4, noise=1.e-4):
+def pilot_scales(groups, *, steps=14, power=1.4, noise=1.e-4, symmetric=False):
     """Positive separable standard deviations, flattened in C order.
 
+    With symmetric=True, compute only one triangle of the inverse with
+    LAPACK POTRI and mirror it, avoiding solves against a dense identity.
     The pilot requires square sample matrices per group. Use the default
     vMSTF initializer for groups with large row counts.
     """
@@ -63,8 +75,11 @@ def pilot_scales(groups, *, steps=14, power=1.4, noise=1.e-4):
     _capacity(dims[0]*dims[1], "Pilot feature pairs", limit=4_000_000)
     _capacity(max(len(y)**2 for _, y in data), "Pilot Gram", limit=4_000_000)
     a, b = [np.ones(d) for d in dims]
+    triangle = None
+    if symmetric and len({len(y) for _, y in data}) == 1:
+        triangle = np.tril_indices(len(data[0][1]), -1)
     for _ in range(steps):
-        u, v = _evidence(data, a, b, noise)
+        u, v = _evidence(data, a, b, noise, symmetric=symmetric, triangle=triangle)
         a, b = _update(a, u, power), _update(b, v, power)
     return np.maximum(np.sqrt(np.outer(a, b).ravel()), 1.e-9)
 
@@ -73,10 +88,10 @@ def _gates(scales, exponent):
     return np.maximum(scales**exponent, 1.e-10)
 
 
-def fit_sparse_start(groups, penalties=(10., .1), *, max_iter=3, tol=1.e-4):
+def fit_sparse_start(groups, penalties=(10., .1), *, max_iter=3, tol=1.e-4, symmetric=False):
     """Short Eq. (9) fit after the pilot. Tuned for the synthetic scale."""
     groups = list(groups)
-    gates = _gates(pilot_scales(groups), 1.3)
+    gates = _gates(pilot_scales(groups, symmetric=symmetric), 1.3)
     return fit_vmstf(groups, penalties, init_scale=gates, max_iter=max_iter, tol=tol)
 
 

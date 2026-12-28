@@ -207,6 +207,10 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
              seed=0, max_iter=1000, tol=1e-4, solver="als", init="random"):
     """Fit Eq. (12), p=2. ALS supports k=1,2. L-BFGS supports k=2.
 
+    For two views with the same sample and task counts per group,
+    'paired' batches ALS and 'balanced' also normalizes the factor units
+    after each sweep by minimizing the regularizer at fixed predictions.
+
     init is 'random', 'supervised', or a list of finite initial factors.
     Each initial factor has one row per augmented coordinate and one
     column per latent dimension, with gates already folded into it.
@@ -246,8 +250,11 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         raise ValueError("Unknown initialization")
     if solver == "lbfgs" and k == 2:
         return _lbfgs(data, dims, fs, penalties, max_iter, tol)
+    if solver in ("paired", "balanced"):
+        from paired_als import solve
+        return solve(data, dims, fs, penalties, k, max_iter, tol, solver == "balanced")
     if solver != "als":
-        raise ValueError("Use 'als', or 'lbfgs' with k=2")
+        raise ValueError("Use 'als', 'paired', 'balanced', or 'lbfgs' with k=2")
     g = _cores(data, fs, c)
     hist = []
     for _ in range(max_iter):

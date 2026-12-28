@@ -39,7 +39,7 @@ def relative_residual(model, groups):
 
 
 def rank_path(groups, *, warm=True, widths=range(2, 8), target=.001,
-              penalties=(.1, .1, .1), max_iter=140):
+              penalties=(.1, .1, .1), max_iter=140, solver="als"):
     """Stop at the first acceptable training residual, else return the closest.
 
     This targets nearly noiseless reconstruction. Choose a meaningful
@@ -63,7 +63,7 @@ def rank_path(groups, *, warm=True, widths=range(2, 8), target=.001,
     trace = []
     for k in widths:
         init = [u[:, :k] for u in bases] if warm else "random"
-        model = fit_mstf(groups, penalties, ranks=(k, k), init=init, max_iter=max_iter)
+        model = fit_mstf(groups, penalties, ranks=(k, k), init=init, max_iter=max_iter, solver=solver)
         error = relative_residual(model, groups)
         if not np.isfinite(error):
             raise ArithmeticError("Nonfinite relative residual")
