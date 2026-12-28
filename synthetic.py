@@ -10,14 +10,17 @@ from scipy.stats import rankdata
 from mstf import (_groups, _outer, _ridge, _scale, fit_mstf, fit_vmstf)
 
 
-def generate(seed=0):
+def generate(seed=0, *, rank=4):
+    """Section 7.1.1 with adjustable common latent rank for Figure 3(a)."""
+    if not isinstance(rank, (int, np.integer)) or not 1 <= rank <= 20:
+        raise ValueError("Expected an integer latent width in [1, 20]")
     rng = np.random.default_rng(seed)
     f = []
     for missing in [[0, 1, 2, 6, 7, 8, 12, 13, 14, 18, 19], [0, 1, 2, 17, 18, 19]]:
         a = rng.uniform(size=20)
         a[missing] = 0
-        f.append(a[:, None] * rng.normal(scale=np.sqrt(6), size=(20, 4)))
-    w = np.stack([f[0] @ rng.normal(scale=np.sqrt(6), size=(4, 4)) @ f[1].T
+        f.append(a[:, None] * rng.normal(scale=np.sqrt(6), size=(20, rank)))
+    w = np.stack([f[0] @ rng.normal(scale=np.sqrt(6), size=(rank, rank)) @ f[1].T
                   for _ in range(5)], axis=-1)
     data = []
     for t in range(5):

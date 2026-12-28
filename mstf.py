@@ -205,7 +205,12 @@ def _stop(hist, tol):
 
 def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
              seed=0, max_iter=1000, tol=1e-4, solver="als", init="random"):
-    """Fit Eq. (12), p=2. ALS supports k=1,2. L-BFGS supports k=2."""
+    """Fit Eq. (12), p=2. ALS supports k=1,2. L-BFGS supports k=2.
+
+    init is 'random', 'supervised', or a list of finite initial factors.
+    Each initial factor has one row per augmented coordinate and one
+    column per latent dimension, with gates already folded into it.
+    """
     _options(penalties, 3, k, max_iter, tol)
     data, dims = _groups(groups)
     if ranks is None:
@@ -227,7 +232,13 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
             _capacity(max(y.size for _, y in data) * max(ranks), "Gradient contraction")
     a, b, c = penalties
     rng = np.random.default_rng(seed)
-    if init == "random":
+    if isinstance(init, (tuple, list)):
+        fs = [np.array(f, dtype=float, copy=True) for f in init]
+        if len(fs) != len(dims) or any(
+                f.shape != (d, r) or not np.isfinite(f).all()
+                for f, d, r in zip(fs, dims, ranks)):
+            raise ValueError("Expected one finite augmented factor per view with the selected ranks")
+    elif init == "random":
         fs = [rng.normal(scale=np.sqrt(2), size=(d, r)) for d, r in zip(dims, ranks)]
     elif init == "supervised":
         fs = _init(data, ranks, rng)

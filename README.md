@@ -4,6 +4,22 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 ## Latest experiments
 
+- [Rank selection](RANK_PATH.md) initializes MSTF from the singular
+  directions of an initial vMSTF fit. On 15 high-signal synthetic
+  problems it identifies the simulated width 15 times compared with 11
+  for random starts. Median search CPU time drops from .473 to .288 s.
+  The gain is concentrated at width six.
+- [NUS-Scene calibration](SCENE_CALIBRATION.md) improves accuracy on 11
+  of 15 paired splits for each method. MSTF and vMSTF reach .87023 and
+  .87070. Both still miss the published accuracy targets and trade about
+  .001 macro AUC for this gain. Same-input ridge leads mean AUC.
+- [Faster fusion](SCENE_SPEED.md) uses training-only empirical ranks and
+  symmetry of the training distances. With the earlier fusion descriptors,
+  the median CPU time for the full pipeline drops from 2.890 to 2.012 s.
+  The 30 model pairs give identical test ACC and AUC.
+
+## Fusion and sparse initialization
+
 - [NUS-Scene fusion](SCENE_FUSION.md) improves MSTF macro AUC on all ten
   paired splits. On the original five, MSTF reaches .86880 ACC / .81945
   AUC and vMSTF .87033 / .81762. Both AUCs clear the Table 3 means
@@ -78,7 +94,17 @@ Q = {randn(10, 8), randn(10, 5)};
 a = mstf_fit(X, Y, [.001 .001 .001 .4], Q);
 b = mstf_fit(X, Y, [.001 .001], Q);
 disp(a.predictions)
+% Optional solvers, checked by demo_mstf
+c = mstf_fit(X, Y, [.001 .001 .001 .4], Q, 'aligned');
+d = mstf_fit(X, Y, [.001 .001], Q, 'aligned');
+e = mstf_fit(X, Y, [10 .1], Q, 'sparse_start');
 ```
+
+The aligned option requires one group with two small views. It uses
+supervised L-BFGS for MSTF and cached ridge systems for vMSTF.
+The sparse_start option runs the two-view variance pilot and up to
+three vMSTF sweeps. Its penalties above illustrate the synthetic scale.
+Omitting the last argument keeps the original defaults.
 
 ## Numerical changes
 

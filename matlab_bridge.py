@@ -18,7 +18,22 @@ def run(directory):
     raw = loadmat(directory / "input.mat")
     groups = [(list(row), y) for row, y in zip(raw["views"], raw["targets"].ravel())]
     params = raw["hyp"].ravel()
-    if len(params) == 2:
+    mode = str(raw["mode"].item()) if "mode" in raw else "default"
+    if mode == "aligned":
+        from aligned import AlignedViews
+        if len(groups) != 1 or len(params) not in (2, 4):
+            raise ValueError("Use one group of two aligned views with 2 or 4 parameters")
+        cache = AlignedViews(*groups[0])
+        model = (cache.vmstf(params) if len(params) == 2
+                 else cache.mstf(params[:3], params[3]))
+    elif mode == "sparse_start":
+        from sparse_start import fit_sparse_start
+        if len(params) != 2:
+            raise ValueError("sparse_start requires two vMSTF penalties")
+        model = fit_sparse_start(groups, params)
+    elif mode != "default":
+        raise ValueError("Unknown solver mode")
+    elif len(params) == 2:
         model = fit_vmstf(groups, params)
     elif len(params) == 4:
         model = fit_mstf(groups, params[:3], params[3])

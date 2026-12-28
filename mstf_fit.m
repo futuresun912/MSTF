@@ -1,10 +1,18 @@
-function model = mstf_fit(views, targets, hyp, query)
+function model = mstf_fit(views, targets, hyp, query, mode)
 %MSTF_FIT Fit MSTF or vMSTF through the Python solver using MAT v7 exchange.
 % views{g,v} is the unaugmented matrix for group g and view v.
 % targets{g} has one column per task sharing those rows.
 % query is an optional cell of view matrices to score on all tasks.
 % hyp = [lambda1 lambda2 lambda3 alpha] selects MSTF.
 % hyp = [lambda1 lambda2] selects vMSTF.
+% Optional mode 'aligned' uses one group of two views, supervised L-BFGS
+% for MSTF, cached ridge for vMSTF. 'sparse_start' runs the vMSTF pilot
+% and up to three sweeps. 'default' retains the original solver.
+    if nargin < 5
+        mode = 'default';
+    end
+    assert(ischar(mode) && isrow(mode) && ...
+           any(strcmp(mode, {'default', 'aligned', 'sparse_start'})));
     if nargin < 4
         query = {};
     end
@@ -17,7 +25,7 @@ function model = mstf_fit(views, targets, hyp, query)
     [created, msg] = mkdir(work);
     assert(created && isempty(msg), 'Could not make a private exchange directory.');
     cleanup = onCleanup(@() rmdir(work, 's')); %#ok<NASGU>
-    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', '-v7');
+    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', 'mode', '-v7');
     previousRoot = getenv('MSTF_BRIDGE_PATH');
     previousWork = getenv('MSTF_BRIDGE_TEMP');
     restore = onCleanup(@() reset_paths(previousRoot, previousWork)); %#ok<NASGU>

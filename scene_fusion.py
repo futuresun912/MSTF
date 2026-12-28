@@ -69,9 +69,12 @@ def _scores(kernels, weights, train, labels):
     return (p - p[train].mean(0)) / p[train].std(0).clip(min=1.e-6)
 
 
-def scene_views(x, train, labels, weights=FROZEN):
+def scene_views(x, train, labels, weights=FROZEN, *, fast=False):
     """Stream the selected kernels, skipping unused descriptor transforms."""
     a, b = _blocks(x)
+    if fast:
+        from scene_fast import fast_views
+        return fast_views((a, b), train, labels, weights, shifted_root)
     return [_scores((_kernels(z, train) for z in blocks), w, train, labels)
             for blocks, w in [(a, (1, 1, 1)), (b, weights)]]
 
@@ -99,13 +102,13 @@ def development(x, y):
         yield weights, np.mean(values, axis=0)
 
 
-def run(x, y, seed, fusion):
+def run(x, y, seed, fusion, *, fast=False):
     idx = np.concatenate(split(len(y), seed, 2000))
     train, val, test = np.split(np.arange(len(idx)), [1200, 1600])
     raw, target = x[idx], y[idx]
     tic = perf_counter()
     if fusion:
-        views = scene_views(raw, train, target[train])
+        views = scene_views(raw, train, target[train], fast=fast)
     else:
         views = map_views("nus-scene", raw, train, target[train], cached=True)
     prep = perf_counter() - tic
@@ -125,6 +128,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("-o", type=Path, default=Path("scene_fusion.csv"))
+    parser.add_argument("--fast", action="store_true", help="Use the fast fusion transform")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--cohort", choices=("paired", "fresh"))
     group.add_argument("--development", action="store_true")
@@ -144,7 +148,7 @@ if __name__ == "__main__":
                 continue
             for seed in seeds:
                 for mode in (False, True):
-                    for row in run(x, y, seed, mode):
+                    for row in run(x, y, seed, mode, fast=args.fast):
                         row = {"cohort": cohort, **row}
                         if not f.tell():
                             out = csv.DictWriter(f, fieldnames=row, lineterminator="\n")
