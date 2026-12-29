@@ -9,16 +9,20 @@ modes = {'default','default','aligned','aligned','sparse_start','paired','balanc
 configs = {[.001 .001 .001 .4], [.001 .001], [.001 .001 .001 .4], ...
            [.001 .001], [10 .1], [.001 .001 .001 .4], [.001 .001 .001 .4]};
 for i = 1:numel(modes)
-    fit = mstf_fit(X, Y, configs{i}, Q, modes{i});
+    [fit, norms] = mstf_fit(X, Y, configs{i}, Q, modes{i});
+    squared = zeros(size(left,2), size(right,2));
     assert(all(diff(fit.history) <= 1e-10));
     for t = 1:2
         W = fit.core(:, :, t);
         if ~isempty(fit.factors)
             W = fit.factors{1} * W * fit.factors{2}';
         end
+        squared = squared + W.^2;
         scores = sum((left * W) .* right, 2);
         assert(max(abs(scores - fit.predictions(:, t))) < 1e-9);
     end
+    assert(norm(norms{1} - sqrt(sum(squared,2))) < 1e-9);
+    assert(norm(norms{2} - sqrt(sum(squared,1))') < 1e-9);
     fprintf('%s, %d penalties, %d iterations, score check passed.\n', ...
             modes{i}, min(3, numel(configs{i})), numel(fit.history));
 end
@@ -50,7 +54,9 @@ disp('Explicit and implicit profiled scoring passed.');
 terms = [1 1; 2 1; 1 3; 2 3; 3 4];
 q_mask = {left(:,2:end), right(:,2:end)};
 for h = {[.005 .004 .003 .6], [.005 .004]}
-    model = mstf_fit(X, Y, h{1}, q_mask, 'restricted', terms);
+    [model, norms] = mstf_fit(X, Y, h{1}, q_mask, 'restricted', terms);
+    expected_sq = accumarray(terms(:,1), sum(model.coefficients.^2,2), [size(left,2) 1]);
+    assert(norm(norms{1} - sqrt(expected_sq)) < 1e-9);
     expected = [ones(size(left,1),1), q_mask{1}(:,1), q_mask{2}(:,2), ...
                 q_mask{1}(:,1).*q_mask{2}(:,2), q_mask{1}(:,2).*q_mask{2}(:,3)] * model.coefficients;
     assert(norm(expected - model.predictions, 'fro') < 1e-9);

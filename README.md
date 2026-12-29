@@ -6,6 +6,22 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 ## Current results
 
+- [Faster alternating least squares](FACTOR_GRAM.md) contracts shared
+  tasks before forming the factor equations. On eight NUS-Scene PCA
+  splits the median paired fit speedup was 10.23× over four equal
+  sweeps. All 48,000 decisions matched. Use `solver="als_direct"`
+  for the previous calculation. `model.feature_norms()` reports
+  the magnitude of every feature slice, including the constant.
+  [Three-view controls](FACTOR_GRAM.md#positive-and-negative-controls)
+  show where the product model improves on additive ridge.
+
+- [Selection and refitting on disjoint Scene blocks](SCENE_REFIT.md)
+  uses the same untouched test images before and after adding 400
+  validation rows to each 1,200-row training set. MSTF rises from
+  .87169 ACC / .82309 AUC to .87413 / .82890. vMSTF rises from
+  .87190 / .82373 to .87385 / .83023. These optional supervised
+  features still miss the paper ACC targets. The two fits share
+  one kernel factorization per view.
 - [Scene texture and color profiles](SCENE_GEOMETRY.md) improve
   accuracy over Joint on 9/10 fresh MSTF splits and 7/10 vMSTF
   splits. Mean ACC rises from .87053 to .87188 for MSTF and from
@@ -83,7 +99,9 @@ Run `demo_mstf` in this directory with Python and the dependencies on PATH. The 
 X = {randn(200, 8), randn(200, 5)};
 Y = {X{1}(:, 1:2) .* X{2}(:, 1:2)};
 Q = {randn(10, 8), randn(10, 5)};
-a = mstf_fit(X, Y, [.001 .001 .001 .4], Q);
+[a, feature_norms] = mstf_fit(X, Y, [.001 .001 .001 .4], Q);
+% Optional second output. Index 1 in each vector is the constant.
+[~, order] = sort(feature_norms{1}(2:end), 'descend');
 b = mstf_fit(X, Y, [.001 .001], Q);
 disp(a.predictions)
 % One-based indices in the augmented views, 1 denotes a constant

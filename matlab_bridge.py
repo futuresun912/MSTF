@@ -61,6 +61,8 @@ def run(directory):
     out = dict(scales=cells(model.scales),
                history=model.history,
                predictions=model.predict(query) if query else np.empty((0, 0)))
+    if "want_norms" in raw and raw["want_norms"].item():
+        out["feature_norms"] = cells([v[:, None] for v in model.feature_norms()])
     if mode == "restricted":
         out.update(terms=model.terms+1, coefficients=model.core, dims=model.dims)
     else:

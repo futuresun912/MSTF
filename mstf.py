@@ -163,6 +163,34 @@ class Model:
             out[:, sl] = np.einsum('tni,tni->tn', z[0] @ g, z[1])
         return out
 
+    def feature_norms(self):
+        """Frobenius norm of each feature slice across other views and tasks.
+
+        Each result vector starts with the constant. Factorized MSTF uses
+        only latent-sized contractions even when weights() would be too big.
+        """
+        if not self.factors:
+            squares = np.square(self.core.reshape(*self.dims, -1))
+            return [np.sqrt(squares.sum(axis=tuple(j for j in range(squares.ndim)
+                                                    if j != v)))
+                    for v in range(len(self.dims))]
+        ranks = [f.shape[1] for f in self.factors]
+        core = self.core.reshape(*ranks, -1)
+        # Left multiplication by the thin Q preserves the Frobenius norm
+        # along each other mode. No inverse is needed for deficient factors.
+        reduced = [np.linalg.qr(f, mode="r") for f in self.factors]
+        norms = []
+        for v, f in enumerate(self.factors):
+            h = core
+            for j, r in enumerate(reduced):
+                if j != v:
+                    h = np.moveaxis(np.tensordot(r, h, axes=(1, j)), 0, j)
+            unfold = np.moveaxis(h, v, 0).reshape(ranks[v], -1)
+            # Compress the remaining columns too, retaining exact zero rows.
+            small = np.linalg.qr(unfold.T, mode="r")
+            norms.append(np.linalg.norm(f @ small.T, axis=1))
+        return norms
+
     def weights(self, max_entries=10_000_000):
         """Materialize weights for diagnostics only. Last axis is task."""
         if prod(self.dims) * self.core.shape[1] > max_entries:
@@ -246,6 +274,10 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
              seed=0, max_iter=1000, tol=1e-4, solver="als", init="random"):
     """Fit Eq. (12), p=2. ALS supports k=1,2. L-BFGS supports k=2.
 
+    The default 'als' contracts task derivatives before assembling the
+    ridge system when many tasks share rows. 'als_direct' always uses
+    the original explicit factor design, useful for numerical checks.
+
     For two views with the same sample and task counts per group,
     'paired' batches ALS and 'balanced' also normalizes the factor units
     after each sweep by minimizing the regularizer at fixed predictions.
@@ -308,15 +340,20 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
     if solver in ("paired", "balanced"):
         from paired_als import solve
         return solve(data, dims, fs, penalties, k, max_iter, tol, solver == "balanced")
-    if solver != "als":
-        raise ValueError("Use 'als', 'dual', 'paired', 'balanced', or use 'profiled', 'profiled_dual' or 'lbfgs' with k=2")
+    if solver == "als":
+        from factor_gram import plan
+        steps = plan(data, fs)
+    elif solver == "als_direct":
+        steps = [_factor_step] * len(fs)
+    else:
+        raise ValueError("Use 'als', 'als_direct', 'dual', 'paired', 'balanced', or use 'profiled', 'profiled_dual' or 'lbfgs' with k=2")
     g = _cores(data, fs, c)
     hist = []
     for _ in range(max_iter):
         old = fs.copy()
         for v, f in enumerate(fs):
             scale = _scale(f, a, b, k)
-            fs[v] = _factor_step(data, fs, g, v, scale, b)
+            fs[v] = steps[v](data, fs, g, v, scale, b)
         new = _cores(data, fs, c)
         value = (_loss(data, fs, new) + c * np.sum(new ** 2)
                  + sum(_penalty(f, a, b, k) for f in fs))

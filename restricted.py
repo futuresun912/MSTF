@@ -41,6 +41,12 @@ class RestrictedModel:
             out[sl] = _select([x[sl] for x in xs], self.terms) @ self.core
         return out
 
+    def feature_norms(self):
+        """Sum each feature's weights over allowed terms and tasks in L2."""
+        energy = np.einsum("ij,ij->i", self.core, self.core)
+        return [np.sqrt(np.bincount(self.terms[:, v], energy, minlength=d))
+                for v, d in enumerate(self.dims)]
+
     def weights(self, max_entries=10_000_000):
         _capacity(prod(self.dims)*self.core.shape[1], "Full weights", max_entries)
         w = np.zeros((*self.dims, self.core.shape[1]))

@@ -1,4 +1,4 @@
-function model = mstf_fit(views, targets, hyp, query, mode, terms)
+function [model, feature_norms] = mstf_fit(views, targets, hyp, query, mode, terms)
 %MSTF_FIT Fit MSTF or vMSTF through the Python solver using MAT v7 exchange.
 % views{g,v} is the unaugmented matrix for group g and view v.
 % targets{g} has one column per task sharing those rows.
@@ -17,6 +17,9 @@ function model = mstf_fit(views, targets, hyp, query, mode, terms)
 % 'restricted' fits one group with a P-by-views product list in terms.
 % Use 1 for a constant or j+1 for column j. MSTF requires two views.
 % Score the compact result with mstf_restricted_predict.
+% Optional second output feature_norms{v} gives the Frobenius norms of
+% view-v feature slices across all tasks and other views. Element 1 is
+% the constant. Only request these diagnostics when needed.
     if nargin < 5
         mode = 'default';
     end
@@ -46,7 +49,9 @@ function model = mstf_fit(views, targets, hyp, query, mode, terms)
     [created, msg] = mkdir(work);
     assert(created && isempty(msg), 'Could not make a private exchange directory.');
     cleanup = onCleanup(@() rmdir(work, 's')); %#ok<NASGU>
-    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', 'mode', 'terms', '-v7');
+    want_norms = nargout > 1;
+    save(fullfile(work, 'input.mat'), 'views', 'targets', 'hyp', 'query', ...
+         'mode', 'terms', 'want_norms', '-v7');
     previousRoot = getenv('MSTF_BRIDGE_PATH');
     previousWork = getenv('MSTF_BRIDGE_TEMP');
     restore = onCleanup(@() reset_paths(previousRoot, previousWork)); %#ok<NASGU>
@@ -61,6 +66,10 @@ function model = mstf_fit(views, targets, hyp, query, mode, terms)
         error('mstf:bridge', 'Check the Python environment. %s', out);
     end
     model = load(fullfile(work, 'output.mat'));
+    if want_norms
+        feature_norms = model.feature_norms;
+        model = rmfield(model, 'feature_norms');
+    end
 end
 
 function reset_paths(previousRoot, previousWork)
