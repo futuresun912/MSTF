@@ -2,6 +2,12 @@
 
 ## Reproduction
 
+See also the [full Scene audit](SCENE_PCA.md) for the population,
+descriptor widths and label-level errors. For NUS inputs the current
+evaluator uses feature-space PCA on tall training matrices. Append
+`--gram-pca` to the evaluation command to replay the original
+sample-space calculation behind the archived numbers.
+
 Use the original Train descriptors and label files linked from [prepare.py](prepare.py). The experiment pools use the official Train files only. They are re-split into training, validation and testing partitions for the protocol in the paper. They do not measure official NUS-WIDE Test performance.
 
 ```sh

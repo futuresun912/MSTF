@@ -162,6 +162,29 @@ def _refit(method, views, y, seed, row):
     return predict, steps
 
 
+def _partition(groups, count):
+    """Validate the original task order before converting indices to integers."""
+    try:
+        groups = tuple(tuple(group) for group in groups)
+    except TypeError as e:
+        raise ValueError("Supply a sequence of nonempty task groups") from e
+    flat = [i for group in groups for i in group]
+    if (not all(groups) or len(flat) != count or
+            any(isinstance(i, bool) or not isinstance(i, (int, np.integer)) for i in flat)
+            or sorted(flat) != list(range(count))):
+        raise ValueError("Each task index must appear exactly once in nonempty groups")
+    return tuple(tuple(map(int, group)) for group in groups)
+
+
+def _group_score(parts):
+    def predict(views):
+        out = np.empty_like(views[0])
+        for cols, score in parts:
+            out[:, cols] = score([np.take(v, cols, axis=1) for v in views])
+        return out
+    return predict
+
+
 class SceneRefit:
     """Share both maps across the downstream models. No test inputs required."""
     def __init__(self, x, y, x_val, y_val):
@@ -191,19 +214,50 @@ class SceneRefit:
             self.full.maps.append(_Head(solver.solve(self.labels), self.labels))
         self.beta = slopes(self.selection_views, self.y)
 
-    def fit_pair(self, method="MSTF", *, seed=0):
-        """Return the selected prefix model and a refit with the same settings."""
+    def _fit_heads(self, method, seed, cols):
         if method not in GRIDS:
             raise ValueError("Expected MSTF, vMSTF or ridge")
-        predict, row = select_residual(method, self.selection_views, self.beta,
-                                       self.y, self.y_val, seed, CHOICE[-1])
-        final, steps = _refit(method, self.full.training_views, self.labels, seed, row)
-        return (ScenePredictor(self.prefix, predict, dict(row, fitted_rows=len(self.y))),
-                ScenePredictor(self.full, final, dict(row, refit_iterations=steps,
-                                                       fitted_rows=len(self.labels))))
+
+        def take(a):
+            return a if cols is None else np.take(a, cols, axis=1)
+
+        predict, row = select_residual(method, [take(v) for v in self.selection_views],
+                                       take(self.beta), take(self.y), take(self.y_val),
+                                       seed, CHOICE[-1])
+        final, steps = _refit(method, [take(v) for v in self.full.training_views],
+                              take(self.labels), seed, row)
+        return ((predict, dict(row, fitted_rows=len(self.y))),
+                (final, dict(row, refit_iterations=steps, fitted_rows=len(self.labels))))
+
+    def fit_pair(self, method="MSTF", *, seed=0):
+        """Return the selected prefix model and a refit with the same settings."""
+        heads = self._fit_heads(method, seed, None)
+        return tuple(ScenePredictor(mapping, score, row)
+                     for mapping, (score, row) in zip((self.prefix, self.full), heads))
+
+    def fit_partition(self, groups, method="MSTF", *, seed=0):
+        """Select and refit independent groups using the same descriptor pass.
+
+        Partition the zero-based task indices exactly once. Each group must
+        contain a label with both classes in validation. Only matching label
+        features enter a group's residual model. Predictions retain the input
+        task order and support predict_pairs alongside the joint model.
+        """
+        groups = _partition(groups, self.y.shape[1])
+        variable = np.any(self.y_val != self.y_val[0], axis=0)
+        if any(not variable[list(g)].any() for g in groups):
+            raise ValueError("Each group needs a nonconstant validation task for AUC")
+        heads = [self._fit_heads(method, seed, g) for g in groups]
+        models = []
+        for stage, mapping in enumerate((self.prefix, self.full)):
+            parts = [(g, pair[stage][0]) for g, pair in zip(groups, heads)]
+            rows = [dict(pair[stage][1], tasks=g) for g, pair in zip(groups, heads)]
+            models.append(ScenePredictor(mapping, _group_score(parts),
+                                         dict(groups=rows, fitted_rows=rows[0]["fitted_rows"])))
+        return tuple(models)
 
     def predict_pairs(self, models, x, *, batch_size=256):
-        """Share the raw descriptor pass for one or more pairs from fit_pair.
+        """Score pairs from fit_pair or fit_partition in one descriptor pass.
 
         Pass a mapping from names to (selected, refitted) models. Return a
         mapping with the same keys and two score arrays per key.

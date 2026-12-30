@@ -6,6 +6,22 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 ## Current results
 
+- [Sparse vMSTF prediction](COMPACT.md) skips exactly zero product rows
+  with `model.compact()`. On 16 NUS-Scene fits, 114 of 1,600 products
+  survived on average. Scoring precomputed views was 4.83× faster at
+  the median with all 96,000 decisions unchanged.
+- [NUS-Scene audit and faster PCA](SCENE_PCA.md) checks all 33 labels
+  and the native descriptor files. Feature-space PCA was 10.56×
+  faster at the median. Dropping the final column per descriptor
+  did little to explain the ACC gap. Spatial profiles improved
+  ranking but slightly reduced accuracy.
+- [Sharing across task groups](SCENE_PARTITION.md) reduced total CPU
+  from 32.32 to 14.20 seconds when fitting three groups on eight blocks.
+  With the same supervised features, joint MSTF and vMSTF improved
+  mean AUC by .00105 and .00154 over independent heads. Ridge still
+  has the highest AUC. Both tensor models remain below the paper's
+  NUS-Scene ACC means.
+
 - [Faster alternating least squares](FACTOR_GRAM.md) contracts shared
   tasks before forming the factor equations. On eight NUS-Scene PCA
   splits the median paired fit speedup was 10.23× over four equal

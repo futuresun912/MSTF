@@ -30,10 +30,12 @@ class RestrictedModel:
     def predict(self, views, *, batch_size=None):
         xs = _views(views, self.dims)
         if batch_size is None:
-            batch_size = max(1, 2_000_000 // len(self.terms))
+            batch_size = max(1, 2_000_000 // max(1, len(self.terms)))
         if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
             raise ValueError("batch_size must be a positive integer")
         n = len(xs[0])
+        if not len(self.terms):
+            return np.zeros((n, self.core.shape[1]))
         _capacity(min(int(batch_size), n)*len(self.terms), "Restricted query design")
         out = np.empty((n, self.core.shape[1]))
         for start in range(0, n, batch_size):

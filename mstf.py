@@ -124,6 +124,20 @@ class Model:
             out[i:i+batch_size] = _outer(_project(block, self.factors)) @ self.core
         return out
 
+    def compact(self):
+        """Export a vMSTF predictor using just the nonzero product rows.
+
+        Keep a row if any output coefficient differs from zero. This
+        snapshots the fitted coefficients and never uses a gate threshold.
+        """
+        if self.factors:
+            raise ValueError("compact() requires a vMSTF model without latent factors")
+        from restricted import RestrictedModel
+        active = np.flatnonzero(np.any(self.core != 0., axis=1))
+        terms = np.column_stack(np.unravel_index(active, self.dims))
+        return RestrictedModel(self.dims, terms, self.core[active], list(self.history),
+                               [s[active] for s in self.scales])
+
     def predict_tasks(self, views, *, batch_size=None):
         """Score different rows for each task with two unaugmented views.
 

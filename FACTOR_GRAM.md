@@ -127,10 +127,10 @@ are included. No candidate is selected from these test results.
 | Product | 2 | Supervised | .99405 | .04169 | 1.10132 | 12 |
 | Product | 3 | Random | 1.00000 | .02529 | 1.10132 | 12 |
 | Product | 3 | Supervised | 1.00000 | .02307 | 1.10132 | 12 |
-| Additive | 2 | Random | .95003 | .71603 | .02325 | 0 |
-| Additive | 2 | Supervised | .97941 | .63826 | .02325 | 0 |
-| Additive | 3 | Random | .91162 | .36298 | .02325 | 4 |
-| Additive | 3 | Supervised | 1.00000 | .02462 | .02325 | 3 |
+| Additive | 2 | Random | .95003 | .71603 | .023245 | 0 |
+| Additive | 2 | Supervised | .97941 | .63826 | .023245 | 0 |
+| Additive | 3 | Random | .91162 | .36298 | .023245 | 4 |
+| Additive | 3 | Supervised | 1.00000 | .02462 | .023245 | 3 |
 
 Feature AUC ranks the planted active coordinates by slice norm, excluding
 the constant and averaging over the three views. It measures ranking,

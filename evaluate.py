@@ -11,6 +11,7 @@ from scipy.spatial.distance import cdist
 from scipy.stats import rankdata
 
 from mstf import fit_mstf, fit_vmstf
+from nus_pca import Projection
 
 
 # Table 3. Each pair is (binary task accuracy, macro ROC AUC).
@@ -59,7 +60,7 @@ def project(x, train, components, rbf=False):
     return z / max(1e-8, z[train].std())
 
 
-def features(name, x, train, mapped):
+def features(name, x, train, mapped, *, gram_pca=False):
     if name == "fox":
         dims = [128, 8] if mapped else [19, 69]
         views = np.split(x, [2711], axis=1)
@@ -74,6 +75,8 @@ def features(name, x, train, mapped):
             for i, z in enumerate(views):
                 z = np.sign(z) * np.sqrt(np.abs(z))
                 views[i] = z / np.maximum(1e-8, np.linalg.norm(z, axis=1, keepdims=True))
+        if not gram_pca and len(train) > max(z.shape[1] for z in views):
+            return [Projection.fit(z[train]).transform(z) for z in views]
         return [project(z, train, 39, rbf=False) * .05 for z in views]
     x = (x - x[train].mean(0)) / np.maximum(x[train].std(0), 1e-6)
     views = np.split(np.clip(x, -3, 3), [64 if name == "emotions" else 79], axis=1)
@@ -112,7 +115,7 @@ def trial(method, views, y, train, val, test, seed, exclusive):
                 fit_seconds=elapsed, search_seconds=search)
 
 
-def evaluate(directory, name, seeds=range(5), modes=(False, True)):
+def evaluate(directory, name, seeds=range(5), modes=(False, True), *, gram_pca=False):
     mat = loadmat(directory / (name + ".mat"))
     x = mat["data"].astype(float)
     y = mat["target"].T.astype(float)
@@ -128,7 +131,7 @@ def evaluate(directory, name, seeds=range(5), modes=(False, True)):
         train, val, test = np.split(order, [len(train), len(train) + len(val)])
         for mapped in modes:
             tic = perf_counter()
-            views = features(name, x[idx], train, mapped)
+            views = features(name, x[idx], train, mapped, gram_pca=gram_pca)
             prep = perf_counter() - tic
             for method in ("MSTF", "vMSTF"):
                 result = trial(method, views, y[idx], train, val, test, seed, name == "fox")
@@ -151,11 +154,13 @@ if __name__ == "__main__":
     parser.add_argument("data", type=Path)
     parser.add_argument("names", nargs="+", choices=list(TARGETS)[:5])
     parser.add_argument("-o", "--output", type=Path, default=Path("results.csv"))
+    parser.add_argument("--gram-pca", action="store_true",
+                        help="Reproduce the older sample-space PCA on NUS inputs")
     args = parser.parse_args()
     rows = []
     with args.output.open("w", newline="") as fp:
         for dataset in args.names:
-            for row in evaluate(args.data, dataset):
+            for row in evaluate(args.data, dataset, gram_pca=args.gram_pca):
                 if not rows:
                     writer = csv.DictWriter(fp, fieldnames=row, lineterminator="\n")
                     writer.writeheader()
