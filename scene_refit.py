@@ -207,12 +207,16 @@ class SceneRefit:
         self.full = _Map(fields, [])
         self.selection_views = []
         for gram in _grams(fields, n):
-            solver = NestedRidge(gram)
-            head = _Head(solver.solve(self.y), self.y)
+            first, refit = self._solves(gram)
+            head = _Head(first, self.y)
             self.prefix.maps.append(head)
             self.selection_views.append(np.vstack((head.training, head.transform(gram[n:, :n]))))
-            self.full.maps.append(_Head(solver.solve(self.labels), self.labels))
+            self.full.maps.append(_Head(refit, self.labels))
         self.beta = slopes(self.selection_views, self.y)
+
+    def _solves(self, gram):
+        solver = NestedRidge(gram)
+        return solver.solve(self.y), solver.solve(self.labels)
 
     def _fit_heads(self, method, seed, cols):
         if method not in GRIDS:

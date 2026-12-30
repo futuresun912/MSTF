@@ -6,6 +6,20 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 ## Current results
 
+- [NUS-Scene color scores and sample size](SCENE_COLOR.md) uses
+  3,200 test images excluded from the new feature screen. At 1,600
+  labeled images the color recipe with a logistic offset corrected 32
+  more decisions out of 48,000 per tensor model, with lower AUC. The paired
+  ACC intervals include zero. A separate cross-fitted study with
+  12,800 labeled images reached .88294 ACC / .85418 AUC for MSTF
+  and .88292 / .85419 for vMSTF. Both still miss the paper ACC
+  targets. Ridge achieved similar results.
+- [Faster task-specific kernel selection](SCENE_RIDGE_PATH.md) reuses
+  an eigendecomposition across 25 penalties. Median paired preprocessing
+  speedup was 1.93× versus repeated Cholesky solves reusing the kernels.
+  All 288,000 decisions agreed. The spectral path used more temporary
+  memory, and a single fixed penalty remains cheaper.
+
 - [Sparse vMSTF prediction](COMPACT.md) skips exactly zero product rows
   with `model.compact()`. On 16 NUS-Scene fits, 114 of 1,600 products
   survived on average. Scoring precomputed views was 4.83× faster at
