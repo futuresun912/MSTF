@@ -154,14 +154,18 @@ def additive(predict, views):
     return predict([a, right]) + predict([left, b]) - predict([left, right])
 
 
-def run(name, raw, targets, seed, *, cached=False):
+def run(name, raw, targets, seed, *, cached=False, mapper=None):
+    """Evaluate a shared split. Optional mapper receives only the training targets."""
     order = split(len(targets), seed, None if name == "yeast" else 2000)
     idx = np.concatenate(order)
     nt, nv = len(order[0]), len(order[1])
     train, val, test = np.split(np.arange(len(idx)), [nt, nt + nv])
     y = targets[idx]
     start = perf_counter()
-    views = map_views(name, raw[idx], train, y[train], cached=cached)
+    if mapper is None:
+        views = map_views(name, raw[idx], train, y[train], cached=cached)
+    else:
+        views = mapper(raw[idx], train, y[train])
     prep = perf_counter() - start
     zt, zv, zq = ([x[i] for x in views] for i in (train, val, test))
     for method in GRIDS:

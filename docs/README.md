@@ -29,6 +29,7 @@ The studies and tests use the source checkout.
 
 ## Tensor solvers
 
+- [Faster two-view MSTF training](FIT_SPEED.md)
 - [Faster vMSTF training](OPTIMIZATION.md)
 - [Scoring shared query rows](PERFORMANCE.md)
 - [Batched alternating updates and exact scale optimization](BALANCE.md)
@@ -47,6 +48,7 @@ The studies and tests use the source checkout.
 
 ## Additional datasets
 
+- [Blockwise supervised features on Yeast](SMOOTHING.md)
 - [Yeast with unsupervised feature maps](YEAST.md)
 - [Emotions selection and refitting](EMOTIONS.md)
 - [Two-view refinement with leave-one-out kernel predictions](REFINE.md)

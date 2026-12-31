@@ -572,16 +572,26 @@ def fit_vmstf(groups, penalties=(1e3, 1.), *, k=1, max_iter=1000, tol=1e-4,
     return Model(dims, [], core, hist, [scale])
 
 
+def _parts(params, shapes):
+    """Views into the optimizer vector, in gate/factor order and then core."""
+    offset = 0
+    parts = []
+    for shape in shapes:
+        end = offset + prod(shape)
+        parts.append(params[offset:end].reshape(shape))
+        offset = end
+    return parts
+
+
 def _objective(params, shapes, data, penalties, moments=None):
     """Joint value and analytical gradients without a factor-sized Gram matrix."""
     a, b, c = penalties
-    blocks = np.split(params, np.cumsum([prod(s) for s in shapes[:-1]]))
-    parts = [part.reshape(shape) for part, shape in zip(blocks, shapes)]
+    parts = _parts(params, shapes)
     scales, cs, g = parts[:-1:2], parts[1:-1:2], parts[-1]
     factors = [s * f for s, f in zip(scales, cs)]
-    grads = [np.zeros_like(f) for f in factors]
+    grads = [np.zeros(f.shape, dtype=f.dtype) for f in factors]
     dg = 2 * c * g
-    val = c * np.sum(g ** 2)
+    val = c * (g ** 2).sum()
     start = 0
     if moments is not None:
         value, grads, core_grad = moments.loss_grad(factors, g)
@@ -594,20 +604,29 @@ def _objective(params, shapes, data, penalties, moments=None):
         # Differentiate each prefix once. Ranks of one can make the sum
         # of prefix lengths unusually large, so cap that extra storage.
         ranks = [u.shape[1] for u in zs]
-        keep = len(zs) > 2 and len(y)*sum(np.cumprod(ranks[:-1])) <= 12_000_000
-        prefixes = [] if keep else None
-        z = _outer(zs, prefixes)
-        err = z @ core - y
-        val += np.sum(err ** 2) / (2 * len(y))
+        if len(zs) == 2:
+            _capacity(len(y) * prod(ranks), "Row product")
+            # No reduction. Keep the same C-order design and matrix products
+            # as the explicit row-wise outer product, even for narrow ranks.
+            z = np.einsum("ni,nj->nij", *zs, order="C").reshape(len(y), -1)
+        else:
+            keep = len(y)*sum(np.cumprod(ranks[:-1])) <= 12_000_000
+            prefixes = [] if keep else None
+            z = _outer(zs, prefixes)
+        err = z @ core
+        err -= y
+        val += (err ** 2).sum() / (2 * len(y))
         err /= len(y)
         dg[:, start:end] += z.T @ err
         del z
         if len(zs) == 2:
+            tensor = core.reshape(*ranks, -1)
             for v, x in enumerate(xs):
                 other = zs[1-v]
-                unfold = np.moveaxis(core.reshape(*ranks, -1), v, -2)
+                unfold = tensor if v else tensor.swapaxes(0, 1)
                 h = (other @ unfold.reshape(other.shape[1], -1)).reshape(len(y), ranks[v], -1)
                 grads[v] += x.T @ np.einsum("nrt,nt->nr", h, err)
+                del h  # free before allocating the next view's derivative
         else:
             dz = err @ core.T
             for v in range(len(zs)-1, 0, -1):
@@ -619,8 +638,8 @@ def _objective(params, shapes, data, penalties, moments=None):
         start = end
     out = []
     for s, f, df in zip(scales, cs, grads):
-        val += a * np.sum(s ** 2) + b * np.sum(f ** 2)
-        out.extend([(2 * a * s + np.sum(df * f, axis=1, keepdims=True)).ravel(),
+        val += a * (s ** 2).sum() + b * (f ** 2).sum()
+        out.extend([(2 * a * s + (df * f).sum(axis=1, keepdims=True)).ravel(),
                     (2 * b * f + s * df).ravel()])
     return val, np.concatenate(out + [dg.ravel()])
 
@@ -646,8 +665,7 @@ def _lbfgs(data, dims, fs, penalties, max_iter, tol, moments=None):
                       options={"ftol": 0., "gtol": 1e-8, "maxiter": max_iter})
     if result.status not in (0, 1, 99):
         raise RuntimeError(result.message)
-    blocks = np.split(result.x, np.cumsum([prod(s) for s in shapes[:-1]]))
-    parts = [p.reshape(shape) for p, shape in zip(blocks, shapes)]
+    parts = _parts(result.x, shapes)
     # The sign of an unconstrained gate is absorbed into its row of C.
     fs = [s * f for s, f in zip(parts[:-1:2], parts[1:-1:2])]
     return Model(dims, fs, parts[-1], hist or [float(result.fun)],
