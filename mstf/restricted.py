@@ -20,6 +20,56 @@ def _select(xs, terms):
     return x
 
 
+def _query_plan(terms, dims):
+    """Match canonical masks exactly, otherwise skip each view's constants."""
+    if len(dims) == 2 and dims[0] == dims[1]:
+        width = dims[0] - 1
+        for count, kind in ((2, "additive"), (3, "diagonal")):
+            if len(terms) == 1 + count*width and np.array_equal(terms, label_terms(width, kind)):
+                return None
+    plan = []
+    seen = np.zeros(len(terms), dtype=bool)
+    for col in terms.T:
+        active = col != 0
+        first = np.flatnonzero(active & ~seen)
+        more = np.flatnonzero(active & seen)
+        plan.append((first, col[first]-1, more, col[more]-1))
+        seen |= active
+    return plan, np.flatnonzero(~seen)
+
+
+def _query_products(xs, plan, count):
+    """Build only this row block's requested products in float64."""
+    n = len(xs[0])
+    with np.errstate(over="ignore", invalid="ignore"):
+        if plan is None:
+            a, b = xs
+            d = a.shape[1]
+            x = np.empty((n, count))
+            x[:, 0] = 1.
+            x[:, 1:1+d] = a
+            x[:, 1+d:1+2*d] = b
+            if count > 1+2*d:
+                np.multiply(a, b, dtype=float, out=x[:, 1+2*d:])
+        else:
+            # Write the first nonconstant factor directly. Only actual
+            # interactions need a gather and multiply on the product buffer.
+            columns, bias = plan
+            x = np.empty((n, count), order="F")
+            if len(bias):
+                x[:, bias] = 1.
+            for raw, (first, cols, more, other) in zip(xs, columns):
+                if len(first):
+                    x[:, first] = raw[:, cols]
+                if len(more) == count:
+                    x *= raw[:, other]
+                elif len(more):
+                    x[:, more] *= raw[:, other]
+    if not np.isfinite(x).all():
+        raise ValueError("Non-finite feature products. Rescale input views.")
+    return x
+
+
 @dataclass
 class RestrictedModel:
     dims: tuple
@@ -29,19 +79,39 @@ class RestrictedModel:
     scales: list
 
     def predict(self, views, *, batch_size=None):
-        xs = _views(views, self.dims)
+        """Stream aligned rows without augmenting or copying the full views."""
+        xs = [np.asarray(v) for v in views]
+        if (len(xs) != len(self.dims) or len(xs) < 2 or xs[0].ndim != 2
+                or any(x.dtype.kind == "c" for x in xs)):
+            raise ValueError("Expected aligned nonempty real views in model order")
+        n, count = len(xs[0]), len(self.terms)
         if batch_size is None:
-            batch_size = max(1, 2_000_000 // max(1, len(self.terms)))
+            batch_size = max(1, 2_000_000 // max(count, *self.dims))
         if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
             raise ValueError("batch_size must be a positive integer")
-        n = len(xs[0])
-        if not len(self.terms):
-            return np.zeros((n, self.core.shape[1]))
-        _capacity(min(int(batch_size), n)*len(self.terms), "Restricted query design")
-        out = np.empty((n, self.core.shape[1]))
-        for start in range(0, n, batch_size):
-            sl = slice(start, start+batch_size)
-            out[sl] = _select([x[sl] for x in xs], self.terms) @ self.core
+        size = min(n, int(batch_size))
+        _capacity(size*count, "Restricted query design")
+        # Skip planning for small, single-block queries where column
+        # selection already fits in a small temporary buffer.
+        if count and size == n and n*(count + sum(self.dims)) <= 8192:
+            return _select(_views(xs, self.dims), self.terms) @ self.core
+        if any(not x.size or x.shape != (n, d-1) for x, d in zip(xs, self.dims)):
+            raise ValueError("Expected aligned nonempty real views in model order")
+        plan = _query_plan(self.terms, self.dims)
+        if size < n or not count:
+            out = np.empty((n, self.core.shape[1]))
+        for start in range(0, n, size):
+            sl = slice(start, start+size)
+            block = [x[sl] if x.dtype.kind in "biuf" and x.itemsize <= 8
+                     else np.asarray(x[sl], float) for x in xs]
+            if not all(np.isfinite(x).all() for x in block):
+                raise ValueError("Expected finite query rows")
+            if count:
+                if size == n:
+                    return _query_products(block, plan, count) @ self.core
+                np.matmul(_query_products(block, plan, count), self.core, out=out[sl])
+            else:
+                out[sl] = 0.
         return out
 
     def feature_norms(self):
@@ -149,11 +219,14 @@ def label_terms(labels, kind):
     """Use both sets of main effects with optional same-label products."""
     if not isinstance(labels, (int, np.integer)) or labels < 1:
         raise ValueError("Expected positive label count")
+    if kind not in ("additive", "diagonal"):
+        raise ValueError("Expected additive or diagonal")
+    labels = int(labels)
     j = np.arange(1, labels+1)
-    zero = np.zeros(labels, int)
-    ids = np.vstack(([[0, 0]], np.column_stack((j, zero)), np.column_stack((zero, j))))
-    if kind == "diagonal":
-        return np.vstack((ids, np.column_stack((j, j))))
-    if kind == "additive":
-        return ids
-    raise ValueError("Expected additive or diagonal")
+    count = 3 if kind == "diagonal" else 2
+    ids = np.zeros((1+count*labels, 2), dtype=np.intp)
+    ids[1:1+labels, 0] = j
+    ids[1+labels:1+2*labels, 1] = j
+    if count == 3:
+        ids[1+2*labels:] = j[:, None]
+    return ids

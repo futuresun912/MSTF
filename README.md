@@ -29,10 +29,11 @@ its own sample count. Keep view order and column counts consistent.
 ## Reproduce the experiments
 
 - Faster training for [MSTF](docs/FIT_SPEED.md) and [vMSTF](docs/OPTIMIZATION.md)
+- [Wider Yeast features and vMSTF product screening](docs/YEAST_WIDE.md)
 - [Yeast interactions and linear controls](docs/YEAST_RESIDUAL.md) and [feature maps](docs/YEAST.md)
 - [Kernel memory and timing](docs/KERNEL_SPEED.md) and [lower-cost supervised features](docs/SMOOTHING.md)
 - [Emotions selection and refitting](docs/EMOTIONS.md)
-- [Scoring shared query rows](docs/PERFORMANCE.md)
+- [Scoring shared rows](docs/PERFORMANCE.md) and [streaming sparse predictions](docs/RESTRICTED_PREDICT.md)
 - [Synthetic recovery](docs/guide.md#synthetic-evidence) runs with `python -m experiments.synthetic.synthetic`.
 - [NUS data preparation](docs/NUS.md) and [PCA evaluation](docs/SCENE_PCA.md) describe the reconstructed benchmark.
 - [Learned color features](docs/SCENE_STACK.md) and [faster prediction](docs/SCENE_PACKED.md) are optional extensions. They use supervised inputs, which differ from the paper's PCA setup.

@@ -29,6 +29,8 @@ The studies and tests use the source checkout.
 
 ## Tensor solvers
 
+- [Working sets for two-view vMSTF](YEAST_WIDE.md#working-set-solver)
+- [Streaming selected products at prediction time](RESTRICTED_PREDICT.md)
 - [Faster two-view MSTF training](FIT_SPEED.md)
 - [Faster vMSTF training](OPTIMIZATION.md)
 - [Scoring shared query rows](PERFORMANCE.md)
@@ -48,6 +50,7 @@ The studies and tests use the source checkout.
 
 ## Additional datasets
 
+- [Wider unsupervised Yeast features and matched controls](YEAST_WIDE.md)
 - [Yeast residual fits and interaction controls](YEAST_RESIDUAL.md)
 - [Reusing storage in leave-one-out kernel regression](KERNEL_SPEED.md)
 - [Blockwise supervised features on Yeast](SMOOTHING.md)
