@@ -9,5 +9,6 @@ __pycache__/
 .venv/
 .DS_Store
 /rerun*/
+/*.csv
 /build/
 *.egg-info/
