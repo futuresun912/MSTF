@@ -129,7 +129,8 @@ def deleted_kernel_scores(k, train, yt, reg, *, return_fit=False):
     if (not np.isfinite(reg) or reg <= 0 or n < 2 or yt.ndim != 2 or n != len(yt)
             or k.ndim != 2 or k.shape[1] != n):
         raise ValueError("Invalid kernel regression dimensions or penalty")
-    gram = np.array(k[train], dtype=float, order='F', copy=True)
+    prefix = np.array_equal(train, np.arange(n))
+    gram = np.array(k[:n] if prefix else k[train], dtype=float, order='F', copy=True)
     gram.flat[::n+1] += reg
     ch = cho_factor(gram, lower=True, overwrite_a=True)
     coef = cho_solve(ch, np.column_stack((np.ones(n), yt)))
@@ -146,7 +147,12 @@ def deleted_kernel_scores(k, train, yt, reg, *, return_fit=False):
     diag = np.einsum('ij,ij->j', inv, inv) - v*v/total
     if not np.all(diag > 0):
         raise np.linalg.LinAlgError("Nonpositive projected inverse diagonal")
-    output = k @ alpha + offset
+    if prefix:
+        # Training scores come directly from the deleted-row identity.
+        output = np.empty((len(k), yt.shape[1]), dtype=np.result_type(k, alpha))
+        output[n:] = k[n:] @ alpha + offset
+    else:
+        output = k @ alpha + offset
     output[train] = yt - alpha / diag[:, None]
     if return_fit:
         return output, alpha, offset

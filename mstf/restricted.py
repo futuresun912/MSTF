@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from math import prod
 
 import numpy as np
+from scipy.linalg import cho_factor, cho_solve
 
 from mstf.aligned import _RidgePath
 from mstf.model import _capacity, _groups, _init, _lbfgs, _options, _ridge, _views
@@ -88,8 +89,25 @@ class RestrictedViews(_RidgePath):
         return (a[i, :, None] * b[j, None, :]).reshape(len(i), -1)
 
     def initial_core(self, fs, penalty):
-        # Fit conditional on the mask even at iteration zero.
-        return _ridge(self.x @ self._basis(fs), self.y, 2*self.n*penalty)
+        # Project the stored moments when the design is tall. This avoids
+        # building an n-by-rank-product matrix for each candidate.
+        basis = self._basis(fs)
+        width = basis.shape[1]
+        reg = 2*self.n*penalty
+        if self.n >= 2*len(basis) and width <= min(self.n, 1024):
+            # A conservative scale check uses ||X||_F² ||basis||_F²,
+            # including when cancellation makes ||X basis||_F tiny.
+            bound = (np.finfo(float).eps * self.n * np.trace(self.gram)
+                     * np.sum(basis*basis))
+            if np.isfinite(bound) and 0 <= bound < reg:
+                gram = basis.T @ (self.gram @ basis)
+                gram.flat[::width+1] += reg
+                try:
+                    factor = cho_factor(gram, overwrite_a=True)
+                    return cho_solve(factor, basis.T @ self.rhs)
+                except np.linalg.LinAlgError:
+                    pass
+        return _ridge(self.x @ basis, self.y, reg)
 
     def loss_grad(self, fs, core):
         """Differentiate only the allowed rows, including repeated indices."""

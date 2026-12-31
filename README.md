@@ -29,7 +29,8 @@ its own sample count. Keep view order and column counts consistent.
 ## Reproduce the experiments
 
 - Faster training for [MSTF](docs/FIT_SPEED.md) and [vMSTF](docs/OPTIMIZATION.md)
-- [Yeast feature maps](docs/YEAST.md) and [lower-cost supervised features](docs/SMOOTHING.md)
+- [Yeast interactions and linear controls](docs/YEAST_RESIDUAL.md) and [feature maps](docs/YEAST.md)
+- [Kernel memory and timing](docs/KERNEL_SPEED.md) and [lower-cost supervised features](docs/SMOOTHING.md)
 - [Emotions selection and refitting](docs/EMOTIONS.md)
 - [Scoring shared query rows](docs/PERFORMANCE.md)
 - [Synthetic recovery](docs/guide.md#synthetic-evidence) runs with `python -m experiments.synthetic.synthetic`.

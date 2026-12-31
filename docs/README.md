@@ -48,6 +48,8 @@ The studies and tests use the source checkout.
 
 ## Additional datasets
 
+- [Yeast residual fits and interaction controls](YEAST_RESIDUAL.md)
+- [Reusing storage in leave-one-out kernel regression](KERNEL_SPEED.md)
 - [Blockwise supervised features on Yeast](SMOOTHING.md)
 - [Yeast with unsupervised feature maps](YEAST.md)
 - [Emotions selection and refitting](EMOTIONS.md)

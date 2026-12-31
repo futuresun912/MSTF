@@ -41,7 +41,10 @@ def radial(x, train, transform, bandwidth):
     dist += norm[:, None]
     dist += norm[train]
     np.maximum(dist, 0., out=dist)
-    dist *= -bandwidth / max(np.median(dist[train]), 1e-8)
+    # One-dimensional integer indexing already returns a private copy.
+    private = isinstance(train, np.ndarray) and train.ndim == 1 and train.dtype.kind in "iu"
+    median = np.median(dist[train], overwrite_input=private)
+    dist *= -bandwidth / max(median, 1e-8)
     return np.exp(dist, out=dist)
 
 
@@ -85,13 +88,21 @@ def map_views(name, x, train, yt, *, cached=False):
         raise ValueError(name)
     views = []
     for group in parts:
-        k = np.zeros((len(x), len(train)))
+        # Reuse the first component as the float64 accumulator. Keep the
+        # original summation order for the training median and kernel mixture.
+        k = None
         for block in group:
             for transform, bandwidth in recipe:
-                k += radial(block, train, transform, bandwidth)
+                component = radial(block, train, transform, bandwidth)
+                if k is None:
+                    k = component.astype(float, copy=False)
+                else:
+                    k += component
+                del component
         k /= len(group) * len(recipe)
         solve = deleted_kernel_scores if cached else kernel_scores
         pred = solve(k, train, yt, regularizer)
+        del k
         z = (pred - pred[train].mean(0)) / pred[train].std(0).clip(min=1e-6)
         views.append(z)
     return views
