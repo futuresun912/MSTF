@@ -273,6 +273,7 @@ class SceneRefit:
                for a, b in models.values()):
             raise ValueError("All pairs must come from the same SceneRefit")
         out = {name: ([], []) for name in models}
+        batch_size = int(batch_size)
         for i in range(0, len(x), batch_size):
             kernels = self.full.kernels(x[i:i+batch_size])
             z = self.prefix.from_kernels(kernels)

@@ -33,7 +33,15 @@ def split(n, seed, subset=None):
 
 
 def scores(y, pred, exclusive=False):
-    positive = y.sum(axis=0)
+    """Binary accuracy and macro AUC over aligned, finite scores."""
+    y, pred = np.asarray(y), np.asarray(pred)
+    if (y.shape != pred.shape or y.ndim not in (1, 2) or not y.size
+            or y.dtype.kind not in "biuf" or np.any((y != 0) & (y != 1))
+            or pred.dtype.kind not in "biuf" or not np.isfinite(pred).all()):
+        raise ValueError("Expected aligned binary targets and finite real predictions")
+    if y.ndim == 1:
+        y, pred = y[:, None], pred[:, None]
+    positive = np.count_nonzero(y, axis=0)
     valid = (positive > 0) & (positive < len(y))
     if not valid.any():
         raise ValueError("No label with both classes in evaluation set")

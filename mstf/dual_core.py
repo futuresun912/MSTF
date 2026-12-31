@@ -45,7 +45,8 @@ class DualModel:
             batch_size = max(1, 2_000_000 // max(longest, sum(f.shape[1] for f in self.factors)))
         if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
             raise ValueError("batch_size must be a positive integer")
-        _capacity(min(n, int(batch_size)) * longest, "Query kernel")
+        batch_size = min(n, int(batch_size))
+        _capacity(batch_size * longest, "Query kernel")
         out = np.empty((n, sum(a.shape[1] for a in self.coefficients)))
         for start in range(0, n, batch_size):
             sl = slice(start, start + batch_size)

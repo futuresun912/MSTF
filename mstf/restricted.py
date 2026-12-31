@@ -191,10 +191,12 @@ class RestrictedViews(_RidgePath):
         np.add.at(db, j, np.einsum("pij,pi->pj", dbasis, a[i]))
         return value, [da, db], basis.T @ dw
 
-    def mstf(self, penalties, alpha=.2, *, max_iter=1000, tol=1.e-4, seed=0):
+    def mstf(self, penalties, alpha=.2, *, max_iter=1000, tol=1.e-4, seed=0, init=None):
         """Refit gated factors and all cores under a two-view product mask.
 
         Uses the aligned MSTF initialization and joint k=2 objective.
+        Optional init supplies two folded augmented factors. Their column
+        counts determine both ranks, overriding the rank fraction alpha.
         Return a compact RestrictedModel with one coefficient per allowed
         term and output. Its core holds folded coefficients, not latent ones.
         """
@@ -203,13 +205,24 @@ class RestrictedViews(_RidgePath):
         _options(penalties, 3, 2, max_iter, tol)
         if not 0 < alpha <= 1:
             raise ValueError("alpha must be in (0, 1]")
-        ranks = [max(1, int(alpha*d)) for d in self.dims]
+        if init is None:
+            ranks = [max(1, int(alpha*d)) for d in self.dims]
+        else:
+            fs = [np.asarray(f) for f in init]
+            if len(fs) != 2 or any(f.ndim != 2 or f.shape[0] != d or not 1 <= f.shape[1] <= d
+                                   or f.dtype.kind not in "biuf" or not np.isfinite(f).all()
+                                   for f, d in zip(fs, self.dims)):
+                raise ValueError("Expected two finite augmented factors with valid ranks")
+            ranks = [f.shape[1] for f in fs]
         width = prod(ranks)
         _capacity(width*self.tasks + sum(d*(r+1) for d, r in zip(self.dims, ranks)),
                   "L-BFGS parameters", 1_000_000)
         _capacity(width*len(self.terms), "Restricted factor basis")
         _capacity(width*self.n, "Restricted projected design")
-        fs = _init(self._data, ranks, np.random.default_rng(seed))
+        if init is None:
+            fs = _init(self._data, ranks, np.random.default_rng(seed))
+        else:
+            fs = [np.asarray(f, dtype=float) for f in fs]
         fit = _lbfgs([], self.dims, fs, penalties, max_iter, tol, moments=self)
         w = self._basis(fit.factors) @ fit.core
         return RestrictedModel(self.dims, self.terms.copy(), w, fit.history, fit.scales)

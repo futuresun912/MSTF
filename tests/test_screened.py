@@ -7,7 +7,7 @@ from numpy.testing import assert_allclose, assert_array_equal
 
 from experiments import RESULTS, yeast_wide
 from mstf.model import _outer, _views, fit_vmstf
-from mstf.screened import fit_screened_vmstf
+from mstf.screened import _cross_norms, _rescan, fit_screened_vmstf
 
 
 class ScreenedTests(unittest.TestCase):
@@ -45,6 +45,15 @@ class ScreenedTests(unittest.TestCase):
         assert_array_equal(main.predict(self.views), np.zeros((4, 1)))
         assert_array_equal(full.terms, [[1, 1]])
         assert_allclose(full.predict(self.views)[:, 0], .8*y)
+
+    def test_extreme_penalty_ratio_gives_finite_positive_gates(self):
+        target = self.design[:, 3]
+        for p in ((1.e-200, 1.e199), (1.e199, 1.e-200)):
+            fit = fit_screened_vmstf(self.views, target, p)
+            self.assertTrue(fit.converged)
+            gates = fit.scales[0][:, None]
+            self.assertTrue(np.all(np.isfinite(gates) & (gates > 0.)))
+            assert_allclose(p[0]*gates**2, p[1]*(fit.core/gates)**2)
 
     def test_against_explicit_gate_updates_and_full_dual(self):
         rng = np.random.default_rng(18023)
@@ -88,8 +97,72 @@ class ScreenedTests(unittest.TestCase):
         assert_array_equal(fit.terms, [[0, 0]])
         assert_allclose(fit.predict(xs), .8)
 
+    def test_bounds_remain_valid_over_multiple_rescans(self):
+        rng = np.random.default_rng(19019)
+        a, b = (rng.standard_normal((96, d)) for d in (48, 32))
+        norms = np.sqrt((a*a).T @ (b*b))
+        for tasks in (3, 33):
+            old = rng.standard_normal((96, tasks))
+            bounds = _cross_norms(a, b, old)
+            penalty = np.quantile(bounds, .98)
+            # Test both a sparse rescan and a large change requiring a full scan.
+            for step in (.001, .002, 1.):
+                current = old + step * rng.standard_normal(old.shape)
+                bounds = _rescan(a, b, current, penalty, (old, bounds), norms)
+                exact = _cross_norms(a, b, current)
+                self.assertTrue((bounds >= exact - 1.e-13).all())
+                assert_allclose(np.maximum(bounds, penalty), np.maximum(exact, penalty),
+                                rtol=1.e-12, atol=1.e-13)
+                old = current
+
+    def test_excess_violations_are_rechecked_after_a_smaller_batch(self):
+        # All 2,116 omitted products violate the first bound. A subset of
+        # identical columns suffices, but all must enter the dual check.
+        views = [np.broadcast_to(x, (4, 46)) for x in self.views]
+        target = self.design[:, 3]
+        fit = fit_screened_vmstf(views, target, (.1, .1))
+        self.assertTrue(fit.converged)
+        self.assertLess(len(fit.terms), 2000)
+        assert_allclose(fit.predict(views)[:, 0], .8*target, atol=1.e-12)
+
+    def test_previously_inactive_product_can_become_eligible(self):
+        rng = np.random.default_rng(19021)
+        a, b = rng.normal(size=(2, 128, 32))
+        a[:, 2] *= 10
+        b[:, 7] *= 10
+        norms = np.sqrt((a*a).T @ (b*b))
+        residual = (a[:, 2]*b[:, 7])[:, None]
+        old = np.zeros_like(residual)
+        previous = old, _cross_norms(a, b, old)
+        exact = _cross_norms(a, b, residual)
+        penalty = .9 * exact[2, 7]
+        current = _rescan(a, b, residual, penalty, previous, norms)
+        self.assertGreater(current[2, 7], penalty)
+        assert_allclose(np.maximum(current, penalty), np.maximum(exact, penalty))
+
+    def test_noncontiguous_inputs_and_full_gap(self):
+        rng = np.random.default_rng(19020)
+        a, b = (rng.standard_normal((128, 64)).astype(np.float32)[:, ::2] for _ in range(2))
+        y = np.column_stack((a[:, 0]*b[:, 2], a[:, 2]+b[:, 1]))
+        for z in (a, b, y):
+            z.flags.writeable = False
+        fit = fit_screened_vmstf([a, b], y, (.1, .1), max_iter=1500)
+        self.assertTrue(fit.converged)
+        x = _outer(_views([a, b]))
+        w = fit.weights().reshape(x.shape[1], -1)
+        pred = x @ w
+        assert_allclose(pred, fit.predict([a, b], batch_size=7), atol=1.e-12)
+        r = y - pred
+        bound = np.linalg.norm(x.T @ r / len(r), axis=1).max()
+        u = r * min(1., .2 / bound)
+        primal = .5*np.sum(r*r)/len(y) + .2*np.linalg.norm(w, axis=1).sum()
+        dual = np.sum(u*y - .5*u*u)/len(y)
+        self.assertAlmostEqual(primal - dual, fit.dual_gap, places=12)
+
     def test_bad_inputs_and_memory_guard(self):
         y = self.design[:, 1]
+        fit = fit_screened_vmstf(self.views, y, (.1, .1), max_iter=np.uint8(255))
+        self.assertTrue(fit.converged)
         for args in (dict(tol=0), dict(max_iter=0), dict(max_rounds=0), dict(tol=np.nan)):
             with self.assertRaises(ValueError):
                 fit_screened_vmstf(self.views, y, (.1, .1), **args)
@@ -102,6 +175,17 @@ class ScreenedTests(unittest.TestCase):
 
 
 class YeastWideTests(unittest.TestCase):
+    def test_timing_archive_covers_each_candidate(self):
+        with (RESULTS / "screened_speed.csv").open(newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(sorted(int(r["seed"]) for r in rows), list(yeast_wide.SEEDS))
+        expected = (484 + 483) * 14 * len(yeast_wide.GRIDS["vMSTF"])
+        for r in rows:
+            self.assertEqual(int(r["scores"]), expected)
+            self.assertLessEqual(float(r["max_score_diff"]), 1.e-9)
+            for k in ("old_s", "new_s", "old_peak", "new_peak"):
+                self.assertGreater(float(r[k]), 0.)
+
     def test_train_only_kernel_and_ridge_span(self):
         rng = np.random.default_rng(18001)
         x = rng.normal(size=(280, 103))

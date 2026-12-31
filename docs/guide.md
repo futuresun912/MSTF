@@ -82,6 +82,8 @@ This repository implements **MSTF** and **vMSTF** from [Wang, Sun, Nguyen and Ma
 
 | Inputs | Suggested mode | Where to start |
 |---|---|---|
+| Wide two-view vMSTF, shared rows and k = 2 | fit_screened_vmstf | [Working sets and dual gap](SCREENED_SPEED.md) |
+| Gaussian kernel PCA on new examples | KernelMap and KernelPredictor | [Scoring new rows](KERNEL_STUDY.md) |
 | General MSTF problems | als (default) | [Basic usage](#quick-start) |
 | Two views and k = 2 | profiled | [Explicit core and task-specific scoring](PROFILED.md) |
 | Large rank product, modest row count | dual or profiled_dual | [Implicit cores](DUAL_CORE.md) and [profiled fitting](PROFILED.md) |
@@ -283,7 +285,7 @@ At these dimensions the full design has 200,000 doubles across tasks. The projec
 
 ## Real data
 
-Across seven real datasets, the strongest evidence under the mapped two-view protocols is on FOX and Emotions. Yeast and NUS-Scene still have gaps. On Corel5k the high binary accuracy is largely explained by label imbalance.
+Across seven real datasets, the strongest evidence under the mapped two-view protocols is on FOX and Emotions. The early Yeast map below missed both AUC targets. The [wider kernel maps](KERNEL_STUDY.md) exceeded both reference means for both models on new Yeast splits. NUS-Scene ACC remains below target. On Corel5k the high binary accuracy is largely explained by label imbalance.
 
 The [per-split results](../results/results.csv) include validation scores, selected penalties, iterations, times and test metrics. See [NUS-Object and NUS-Scene](NUS.md) and [the six-view experiments](SIX_VIEWS.md) for the other datasets and limitations.
 

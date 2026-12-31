@@ -143,6 +143,7 @@ class ScenePredictor:
         if (isinstance(batch_size, bool) or not isinstance(batch_size, (int, np.integer))
                 or batch_size <= 0 or not len(x)):
             raise ValueError("Supply a nonempty query matrix and a positive integer batch size")
+        batch_size = int(batch_size)
         return np.vstack([self._score(self.mapping.transform(x[i:i+batch_size]))
                           for i in range(0, len(x), batch_size)])
 

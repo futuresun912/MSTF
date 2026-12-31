@@ -9,6 +9,8 @@ from experiments.scene.scene_pool import slopes, offset
 
 
 def _stack(mapping, x, batch_size):
+    _validate_batch(batch_size)
+    batch_size = int(batch_size)
     parts = [mapping.transform(x[j:j+batch_size]) for j in range(0, len(x), batch_size)]
     return [np.vstack(v) for v in zip(*parts, strict=True)]
 

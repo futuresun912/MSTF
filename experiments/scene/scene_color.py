@@ -186,6 +186,7 @@ class SceneColor:
             if not ((a.mapping is self.prefix and b.mapping is self.full) or
                     (a.mapping is base.prefix and b.mapping is base.full)):
                 raise ValueError("Mismatched predictor maps")
+        batch_size = int(batch_size)
         for i in range(0, len(x), batch_size):
             k, extra = self.full.kernels(x[i:i+batch_size])
             for j, mapping in enumerate((self.prefix, self.full)):

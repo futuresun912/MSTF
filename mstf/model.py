@@ -70,9 +70,14 @@ def _ridge(x, y, reg):
     dual = x.shape[0] < x.shape[1]
     gram = x @ x.T if dual else x.T @ x
     gram.flat[::len(gram) + 1] += reg
+    rhs = y if dual else x.T @ y
+    # Large finite products can overflow in the normal equations. LAPACK
+    # may otherwise accept an infinite diagonal and return a zero solution.
+    if not np.isfinite(gram).all() or not np.isfinite(rhs).all():
+        raise ArithmeticError("Nonfinite ridge system. Rescale views and targets.")
     try:
         ch = cho_factor(gram, overwrite_a=True, check_finite=False)
-        w = cho_solve(ch, y if dual else x.T @ y, check_finite=False)
+        w = cho_solve(ch, rhs, check_finite=False)
         return x.T @ w if dual else w
     except np.linalg.LinAlgError:
         # Loss of positive definiteness due to extreme scale separation.
@@ -211,7 +216,9 @@ class Model:
             batch_size = max(1, 2_000_000 // scale)
         if not isinstance(batch_size, (int, np.integer)) or batch_size < 1:
             raise ValueError("Use a positive integer batch size")
-        _capacity(min(n, int(batch_size))*scale, "Task-specific predictions")
+        # Keep slice arithmetic in Python integers even for int8/uint8 input.
+        batch_size = min(n, int(batch_size))
+        _capacity(batch_size*scale, "Task-specific predictions")
         g = self.core.T.reshape(tasks, *ranks)
         # Contract the larger rank first to leave a narrow row buffer.
         left, right = (0, 1) if ranks[0] >= ranks[1] else (1, 0)
@@ -219,11 +226,10 @@ class Model:
             g = g.swapaxes(1, 2)
         # Keep task blocks small even when an explicit batch covers many
         # rows. A task may need more than the target on its own.
-        rows_per_block = min(int(batch_size), n)
         # Fold F_left into G only when that costs no more than applying
         # G to all projected rows and the folded matrix fits a row block.
-        fold = bool(self.factors) and self.dims[left] <= rows_per_block
-        width = max(rows_per_block*(ranks[right] if fold else max(ranks)), len(self.core))
+        fold = bool(self.factors) and self.dims[left] <= batch_size
+        width = max(batch_size*(ranks[right] if fold else max(ranks)), len(self.core))
         chunk = max(1, 64_000 // width)
         out = np.empty((tasks, n))
         for t in range(0, tasks, chunk):
@@ -468,6 +474,8 @@ def fit_mstf(groups, penalties=(.1, .1, .1), alpha=.2, *, ranks=None, k=2,
         new, loss = _solve_cores(data, fs, c, with_loss=True)
         value = (loss + c * np.sum(new ** 2)
                  + sum(_penalty(f, a, b, k) for f in fs))
+        if not np.isfinite(value):
+            raise ArithmeticError("Nonfinite ALS objective. Rescale views and targets.")
         if hist and value > hist[-1]:
             fs = old
             break

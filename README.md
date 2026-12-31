@@ -26,18 +26,18 @@ print(model.predict(query).shape)  # (12, 2)
 Use `fit_vmstf(groups, penalties=(.001, .001))` for vMSTF. Each group can have
 its own sample count. Keep view order and column counts consistent.
 
-## Reproduce the experiments
+## Experiments
 
-- Faster training for [MSTF](docs/FIT_SPEED.md) and [vMSTF](docs/OPTIMIZATION.md)
-- [Wider Yeast features and vMSTF product screening](docs/YEAST_WIDE.md)
-- [Yeast interactions and linear controls](docs/YEAST_RESIDUAL.md) and [feature maps](docs/YEAST.md)
-- [Kernel memory and timing](docs/KERNEL_SPEED.md) and [lower-cost supervised features](docs/SMOOTHING.md)
-- [Emotions selection and refitting](docs/EMOTIONS.md)
-- [Scoring shared rows](docs/PERFORMANCE.md) and [streaming sparse predictions](docs/RESTRICTED_PREDICT.md)
-- [Synthetic recovery](docs/guide.md#synthetic-evidence) runs with `python -m experiments.synthetic.synthetic`.
-- [NUS data preparation](docs/NUS.md) and [PCA evaluation](docs/SCENE_PCA.md) describe the reconstructed benchmark.
-- [Learned color features](docs/SCENE_STACK.md) and [faster prediction](docs/SCENE_PACKED.md) are optional extensions. They use supervised inputs, which differ from the paper's PCA setup.
-- [Implementation guide](docs/guide.md) and [experiment index](docs/README.md) cover the remaining datasets, solvers and limitations.
+| Question | Start here |
+| --- | --- |
+| How do I fit wide views and score new rows? | [Kernel maps and interaction controls](docs/KERNEL_STUDY.md) · [Working-set vMSTF](docs/SCREENED_SPEED.md) |
+| What do cross-view products add? | [Yeast](docs/YEAST_WIDE.md) · [Emotions](docs/EMOTIONS.md) · [Supervised features](docs/YEAST_RESIDUAL.md) |
+| How do I reproduce the other experiments? | [Synthetic recovery](docs/guide.md#synthetic-evidence) · [NUS data](docs/NUS.md) · [Scene PCA](docs/SCENE_PCA.md) |
+| What affects speed and memory? | [MSTF](docs/FIT_SPEED.md) · [vMSTF](docs/OPTIMIZATION.md) · [Sparse prediction](docs/RESTRICTED_PREDICT.md) |
+
+See the [implementation guide](docs/guide.md) for solver choices.
+The [experiment index](docs/README.md) separates reconstructed benchmarks
+from extensions such as [learned color features](docs/SCENE_STACK.md).
 
 ## Repository layout
 
